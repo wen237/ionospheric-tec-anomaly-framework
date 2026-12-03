@@ -5,6 +5,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class SpatialAnomalyResult:
+    """Spatial counts and ratios; window_steps counts actual target epochs."""
     positive_counts: np.ndarray
     negative_counts: np.ndarray
     positive_ratio: np.ndarray
@@ -40,7 +41,7 @@ def compute_hourly_spatial_anomalies(
     latitudes: np.ndarray,
     longitudes: np.ndarray,
 ) -> HourlySpatialAnomalies:
-    """Expose the existing detector's hourly decisions without aggregation.
+    """Expose native-epoch decisions without aggregation (legacy API name).
 
     The reference distribution for each target observation is constructed
     from the same time-of-day samples over the preceding reference days.

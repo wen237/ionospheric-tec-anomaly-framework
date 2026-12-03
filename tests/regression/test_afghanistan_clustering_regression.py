@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from src.statistical_clustering.pipeline import (
     run_statistical_clustering,
@@ -26,6 +27,9 @@ FIXTURE_PATH = (
     / "afghanistan"
     / "b5_paper_mask.npz"
 )
+
+if not FIXTURE_PATH.is_file():
+    pytest.skip('Original local Afghanistan paper-mask fixture is not distributed', allow_module_level=True)
 
 
 def test_afghanistan_clustering_regression():

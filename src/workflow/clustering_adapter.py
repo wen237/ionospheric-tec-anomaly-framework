@@ -128,6 +128,7 @@ def run_clustering_workflow(
     n_clusters: int = 2,
     random_state: int = 42,
     observation_days: int | None = None,
+    n_init: int | None = None,
 ) -> StatisticalClusteringWorkflowResult:
     """Cluster only pre-event cells; preserve full B significance results.
 
@@ -164,6 +165,7 @@ def run_clustering_workflow(
         relative_days=relative_days,
         n_clusters=n_clusters,
         random_state=random_state,
+        n_init=n_init,
     )
 
     return StatisticalClusteringWorkflowResult(

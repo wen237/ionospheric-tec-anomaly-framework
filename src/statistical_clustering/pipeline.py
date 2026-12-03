@@ -57,6 +57,7 @@ def run_statistical_clustering(
     relative_days: np.ndarray,
     n_clusters: int = 2,
     random_state: int = 42,
+    n_init: int | None = None,
 ) -> StatisticalClusteringResult:
     """Run the validated circular-hour clustering pipeline.
 
@@ -98,6 +99,7 @@ def run_statistical_clustering(
         ),
         n_clusters=n_clusters,
         random_state=random_state,
+        n_init=n_init,
     )
 
     # C4: Centroid decoding

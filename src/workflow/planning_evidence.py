@@ -29,6 +29,7 @@ import numpy as np
 
 from src.temporal_anomaly.tec_timeseries import TECTimeSeries
 from src.temporal_anomaly.temporal_anomaly import TemporalAnomalyResult
+from src.data.gim_cadence import align_native_window, require_native
 
 
 EVIDENCE_SCHEMA_VERSION = 1
@@ -179,6 +180,7 @@ def build_temporal_evidence(
     input_time_convention: str,
     provenance: dict | None = None,
     time_series: TECTimeSeries | None = None,
+    temporal_provenance: dict | None = None,
 ) -> dict:
     """Adapt A without recalculating quartiles, thresholds or classifications.
 
@@ -198,6 +200,19 @@ def build_temporal_evidence(
     if start > end:
         raise ValueError("expected_start must not exceed expected_end.")
     times = _epochs(result.epochs, input_time_convention)
+    resolution = temporal_provenance
+    if resolution is None and time_series is not None:
+        resolution = time_series.temporal_provenance
+    require_native(resolution)
+    cadence = 1 if resolution is None else resolution["cadence_hours"]
+    alignment = None
+    if resolution is not None:
+        policy = resolution.get("window_alignment", {}).get("policy", "exact_epochs")
+        alignment = align_native_window(start.replace(tzinfo=None), end.replace(tzinfo=None), cadence, policy=policy)
+        if "window_alignment" in resolution and resolution["window_alignment"] != alignment:
+            raise ValueError("Native provenance window alignment differs from the requested UTC interval")
+    if any(t.hour % cadence for t in times):
+        raise ValueError("A result contains epochs outside its declared native cadence")
     if times and (times[0] < start or times[-1] > end):
         raise ValueError("Result timestamps lie outside the expected analysis bounds.")
     arrays = {name: _vector(getattr(result, name), len(times), name) for name in _VALUES}
@@ -207,6 +222,12 @@ def build_temporal_evidence(
     if not np.all(np.isin(codes, (-1, 0, 1))):
         raise ValueError("anomaly must contain only -1, 0, +1.")
     reference_days = _integer(result.reference_days, "reference_days", 1)
+    if resolution is not None:
+        expected_counts = dict(reference_observations=reference_days * (24 // cadence),
+                               target_observations=alignment["observation_count"])
+        if any(key in resolution and (type(resolution[key]) is not int or resolution[key] != value)
+               for key,value in expected_counts.items()):
+            raise ValueError("Native provenance observation counts are inconsistent")
     min_reference_samples = _integer(result.min_reference_samples, "min_reference_samples", 1, reference_days)
     multiplier = _number(result.threshold_multiplier, "threshold_multiplier", 0)
     location = _location(time_series, times, arrays["observed"], input_time_convention)
@@ -249,10 +270,11 @@ def build_temporal_evidence(
             anomaly_code=code, classification=classification,
             unclassifiable_reasons=reasons, nonfinite_values=nonfinite,
         )
-    expected_hours = int((end - start) / _HOUR) + 1
+    first = start if alignment is None else datetime.fromisoformat(alignment["first_native_epoch_utc"].replace("Z", "+00:00"))
+    expected_hours = int((end - first) / (_HOUR * cadence)) + 1
     hourly = []
     for offset in range(expected_hours):
-        epoch = start + offset * _HOUR
+        epoch = first + offset * _HOUR * cadence
         if epoch in rows:
             row = rows[epoch]
         else:
@@ -261,7 +283,7 @@ def build_temporal_evidence(
                        anomaly_code=None, classification="missing_timestamp",
                        unclassifiable_reasons=["missing_timestamp"], nonfinite_values={})
         hourly.append({"timestamp_utc": epoch.isoformat().replace("+00:00", "Z"), **row})
-    return dict(
+    evidence = dict(
         evidence_type=TEMPORAL_EVIDENCE_TYPE, schema_version=EVIDENCE_SCHEMA_VERSION,
         case_id=case_id, input_time_convention=input_time_convention,
         analysis=dict(start_utc=hourly[0]["timestamp_utc"], end_utc=hourly[-1]["timestamp_utc"],
@@ -272,6 +294,15 @@ def build_temporal_evidence(
         provenance=provenance_data, location=location, hourly=hourly, counts=counts,
         reference_sample_counts=None, observation_quality=None,
     )
+    if resolution is not None:
+        evidence["schema_version"] = 2
+        evidence["analysis"] = dict(start_utc=start.isoformat().replace("+00:00", "Z"),
+            end_utc=end.isoformat().replace("+00:00", "Z"), bounds="inclusive_UTC_interval_native_observations",
+            expected_observations=expected_hours, result_observations=len(times),
+            continuous=counts["missing_timestamp"] == 0, window_alignment=alignment)
+        evidence["temporal_resolution"] = _strict_copy(resolution)
+        evidence["observations"] = evidence.pop("hourly")
+    return evidence
 
 
 def _significance_scope(scope, start, end, critical_z):
@@ -341,9 +372,12 @@ def _validate_historical_summary(summary):
              "statistical_significance", "clustering", "reference_comparison", "legacy_comparison",
              "input_integrity_verified_after_run")
     _fields(summary, names, "historical summary")
-    if (summary["summary_type"] != "afghanistan_historical_bc_reproduction" or
+    if (summary["summary_type"] not in ("afghanistan_historical_bc_reproduction", "case_historical_bc_reproduction") or
             type(summary["schema_version"]) is not int or summary["schema_version"] != 1):
         raise ValueError("Unsupported historical summary type/schema version.")
+    if summary["summary_type"] == "case_historical_bc_reproduction":
+        from .historical_case import validate_case_historical_summary
+        validate_case_historical_summary(summary)
     for name in names[2:-2]:
         if type(summary[name]) is not dict:
             raise ValueError(f"{name} must be an object.")
@@ -520,7 +554,10 @@ def _validate_historical_summary(summary):
         _integer(anchor["hour"], "anchor hour", 0, 23)
         _number(anchor["centroid_day"], "centroid_day", -days, 0)
         _integer(anchor["rounded_day"], "rounded_day", -days, 0)
-        _number(anchor["centroid_polarity"], "centroid_polarity", -1, 1)
+        # Inverse scaling can yield 1.0000000000000002 for an all-positive
+        # cluster. Preserve the computed float; tolerate only numeric roundoff
+        # at this mathematical bound, not different observed-fact values.
+        _number(anchor["centroid_polarity"], "centroid_polarity", -1 - 1e-12, 1 + 1e-12)
         pos = _integer(anchor["n_positive"], "n_positive", 0)
         neg = _integer(anchor["n_negative"], "n_negative", 0)
         members = _integer(anchor["n_members"], "n_members", 1)
@@ -579,8 +616,11 @@ def evidence_to_json(evidence: dict) -> str:
     """
     evidence = _strict_copy(evidence)
     _fields(evidence, ("evidence_type", "schema_version"), "evidence")
+    if evidence["schema_version"] == 2 and ("temporal_resolution" not in evidence or "observations" not in evidence or "hourly" in evidence):
+        raise ValueError("Temporal evidence V2 requires native resolution and observation fields")
     if evidence["evidence_type"] not in (TEMPORAL_EVIDENCE_TYPE, HISTORICAL_EVIDENCE_TYPE) or (
-        type(evidence["schema_version"]) is not int or evidence["schema_version"] != EVIDENCE_SCHEMA_VERSION
+        type(evidence["schema_version"]) is not int or evidence["schema_version"] not in (
+            (1, 2) if evidence["evidence_type"] == TEMPORAL_EVIDENCE_TYPE else (1,))
     ):
         raise ValueError("Unsupported evidence type/schema version.")
     return json.dumps(evidence, ensure_ascii=False, allow_nan=False, sort_keys=True, indent=2) + "\n"

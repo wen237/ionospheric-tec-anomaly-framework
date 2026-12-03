@@ -386,6 +386,11 @@ def test_larger_envelope_does_not_exempt_scientific_validation(violation, expect
 
     model, requests = adapter(reply)
     run = agent.run_agent(model, InMemoryEvidence(), "Review.")
+    if violation=='causal':
+        assert len(requests)==4 and run['status']=='submitted_for_researcher_review'
+        assert not run['flags'] and run['assessment']['scientific_review_issues'][0]['advisory']
+        assert run['assessment']['evidence_validation']['scientific_interpretation_verified'] is False
+        return
     assert expected in run["flags"] and len(requests) == 5
     assert run["status"] in ("rejected_assessment", "flagged_abstention")
     assert all(event["response_validation_failure"] is None for event in run["trace"])

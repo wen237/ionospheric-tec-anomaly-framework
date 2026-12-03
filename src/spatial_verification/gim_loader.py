@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 import numpy as np
+from src.data.gim_cadence import legacy_epochs, validate_daily_epochs
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,7 @@ class SpatialTECData:
     samples_per_day: int
     reference_days: int
     window_steps: int
+    temporal_provenance: dict | None = None
 
 
 def load_spatial_tec(
@@ -24,6 +26,7 @@ def load_spatial_tec(
     start_time: datetime,
     end_time: datetime,
     reference_days: int,
+    samples_per_day: int = 24,
 ) -> SpatialTECData:
     """Load GIM TEC observations for a spatial verification window.
 
@@ -39,7 +42,11 @@ def load_spatial_tec(
     if start_time > end_time:
         raise ValueError("start_time must not exceed end_time.")
 
-    samples_per_day = 24
+    if type(samples_per_day) is not int or samples_per_day not in (12, 24):
+        raise ValueError("samples_per_day must be 12 or 24")
+    cadence = 24 // samples_per_day
+    if start_time.hour % cadence or end_time.hour % cadence:
+        raise ValueError("Legacy exact bounds must align to native GIM epochs")
 
     # This implementation currently supports hourly GIM observations.
     if (
@@ -134,6 +141,17 @@ def load_gim_day(
         gim = data["gim"]
         gim_time = data["gim_time"]
 
+    # Inspect every timestamp, including the endpoint, before discarding it.
+    try:
+        all_epochs = legacy_epochs(gim_time)
+        layout = validate_daily_epochs(all_epochs)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"Invalid GIM timestamp sequence: {exc}") from exc
+    if layout.samples_per_day != samples_per_day:
+        raise ValueError("Requested cadence differs from the original GIM cadence")
+    if gim.shape != (len(all_epochs) * 71, 73):
+        raise ValueError(f"Unexpected GIM shape: {gim.shape}")
+
     expected_rows = samples_per_day * 71
 
     if gim.shape[0] < expected_rows or gim.shape[1] != 73:
@@ -177,7 +195,7 @@ def load_gim_day(
     )
 
     expected_timestamps = tuple(
-        expected_start + timedelta(hours=hour)
+        expected_start + timedelta(hours=hour * layout.cadence_hours)
         for hour in range(samples_per_day)
     )
 

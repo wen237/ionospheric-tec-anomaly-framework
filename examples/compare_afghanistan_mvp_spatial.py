@@ -163,8 +163,11 @@ def _write_maps(result, window, directory):
             magnitude=mvp01.EVENT["magnitude"], grid_orientation="canonical", show_boundaries=False)
 
 
-def _arrays(result, window, validity):
+def _arrays(result, window, validity, *, cadence_hours=1, reference_days=15, alignment_policy="exact_epochs"):
     hours = handoff._bounds(window)["inclusive_hours"]
+    from src.data.gim_cadence import align_native_window
+    hours = align_native_window(window.start_time.replace(tzinfo=None), window.end_time.replace(tzinfo=None),
+                                 cadence_hours, policy=alignment_policy)["observation_count"]
     if type(result.window_steps) is not int or result.window_steps != hours:
         raise ValueError("Spatial result duration differs from the explicit selection.")
     if (not np.array_equal(result.latitudes, np.linspace(-87.5, 87.5, 71)) or
@@ -180,7 +183,7 @@ def _arrays(result, window, validity):
             raise ValueError("Inconsistent spatial count/ratio result.")
     if set(validity) != {"target_input_finite_counts", "initial_reference_input_finite_counts"}:
         raise ValueError("Missing input availability diagnostics.")
-    for key, maximum in (("target_input_finite_counts", hours), ("initial_reference_input_finite_counts", 360)):
+    for key, maximum in (("target_input_finite_counts", hours), ("initial_reference_input_finite_counts", reference_days * (24 // cadence_hours))):
         value = np.asarray(validity[key])
         if (value.shape != (71, 73) or value.dtype.kind not in "iu" or np.any((value < 0) | (value > maximum))):
             raise ValueError("Invalid finite-input counts.")

@@ -13,7 +13,7 @@ PROPOSALS_SCHEMA = dict(type="array", maxItems=MAX_PROPOSALS, items=object_schem
     scientific_question=_TEXT,
     supporting_evidence=dict(type="array", items=_REF, minItems=1, maxItems=8),
     reason_for_investigation=_TEXT,
-    experiment_type=dict(type="string", enum=["nested_window_comparison", "space_weather_control", "independent_case_validation"]),
+    experiment_type=dict(type="string", enum=["nested_window_comparison", "spatial_window_comparison", "spatial_window_investigation", "space_weather_control", "independent_case_validation"]),
     proposed_experiment=_TEXT,
     proposed_windows=dict(type="array", items=_WINDOW, maxItems=2),
     evaluation_criteria=dict(type="array", items=_TEXT, minItems=1, maxItems=6),
@@ -23,12 +23,16 @@ PROPOSALS_SCHEMA = dict(type="array", maxItems=MAX_PROPOSALS, items=object_schem
 )))
 
 
-def check_proposals(checked, results, resolve, issue):
+def check_proposals(checked, results, resolve, issue, *, tools=None):
     """Validate structure, inspected bounds and citations; return prose to check."""
     proposals = checked["follow_up_experiments"]
     narratives = []
     inspected_windows = {}
+    temporal_windows = {}
     window_results = set()
+    from .temporal_window_pages import complete_parents
+    parents = complete_parents(results, tools) if tools is not None else {}
+    inspected_windows.update({window: ids for window, ids in parents.items()})
     for result_id, result in results.items():
         if result.get("ok") is not True:
             continue
@@ -37,6 +41,8 @@ def check_proposals(checked, results, resolve, issue):
             value = data.get(key)
             if isinstance(value, dict) and {"start_utc", "end_utc", "inclusive_hours"} <= value.keys():
                 inspected_windows[compact(bounds(value))] = result_id
+        if "observations" in data and "native_alignment" in data and "window" in data:
+            temporal_windows[compact(bounds(data["window"]))] = result_id
         if data.get("record_type") == "window_sensitivity_diagnostic":
             window_results.add(result_id)
     checked_refs = {(f["result_id"], f["pointer"]) for f in checked["observed_facts"] if "value" in f}
@@ -66,6 +72,19 @@ def check_proposals(checked, results, resolve, issue):
                 issue("nested_proposal_requires_hourly_window_evidence", root)
             elif not any(all(w in results[r]["data"].values() for w in windows) for r in support_ids & window_results):
                 issue("nested_proposal_windows_differ_from_support", root + "/proposed_windows")
+        if proposal["experiment_type"] in ("spatial_window_comparison", "spatial_window_investigation"):
+            required_windows = 2 if proposal["experiment_type"] == "spatial_window_comparison" else 1
+            if len(windows) != required_windows:
+                issue("spatial_proposal_requires_two_windows" if required_windows == 2 else "spatial_proposal_requires_one_window", root + "/proposed_windows")
+            for j, window in enumerate(windows):
+                result_id = temporal_windows.get(compact(window))
+                page_ids = parents.get(compact(window))
+                if not (result_id in support_ids or page_ids is not None and page_ids <= support_ids):
+                    issue("spatial_proposal_requires_native_temporal_evidence", f"{root}/proposed_windows/{j}")
+        for j, window in enumerate(windows):
+            page_ids = parents.get(compact(window))
+            if page_ids is not None and not page_ids <= support_ids:
+                issue("parent_proposal_requires_all_page_citations", f"{root}/proposed_windows/{j}")
         for field in ("scientific_question", "reason_for_investigation", "proposed_experiment"):
             narratives.append((f"{root}/{field}", proposal[field]))
         for field in ("evaluation_criteria", "scientific_limitations"):
@@ -89,9 +108,9 @@ def window_comparison_proposal(data, result_id):
                 supporting_evidence=[dict(result_id=result_id, pointer="/data/baseline/inclusive_hours"),
                                      dict(result_id=result_id, pointer=f"/data/contribution/{polarity}/lower_additional_anomaly_rate_than_baseline")],
                 reason_for_investigation=reason, experiment_type="nested_window_comparison",
-                proposed_experiment="Review both saved windows and the actual added hourly decisions, then compare space-weather context and independently chosen control cases. Retain both windows pending human review.",
+                proposed_experiment="Review both saved windows and the actual added native-epoch decisions, then compare space-weather context and independently chosen control cases. Retain both windows pending human review.",
                 proposed_windows=[data["baseline"], data["extended"]],
-                evaluation_criteria=["Compare anomaly counts, occurrence ratios and added-hour rates by polarity using full target-hour denominators.",
+                evaluation_criteria=["Compare anomaly counts, occurrence ratios and added-observation rates by polarity using full target-observation denominators.",
                                      "Compare spatial distributions and epicentral grid cells alongside rolling-reference validity and missingness.",
                                      "Check UTC-aligned geomagnetic and solar context while respecting native index cadences."],
                 scientific_limitations=["Retrospective window sensitivity is descriptive and cannot establish earthquake attribution or predictive performance.",

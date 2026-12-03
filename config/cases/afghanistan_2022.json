@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "case_id": "afghanistan_2022",
+  "title": "Afghanistan 2022",
+  "review_status": "legacy_researcher_accepted",
+  "event": {
+    "event_id": "us7000hj3u",
+    "catalog": "USGS",
+    "source_reference": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000hj3u/executive",
+    "time_utc": "2022-06-21T20:54:34Z",
+    "magnitude": 6.0,
+    "magnitude_type": "Mw",
+    "latitude": 33.02,
+    "longitude": 69.464,
+    "parameter_status": "accepted_saved_event; magnitude subtype not asserted"
+  },
+  "analysis_region": {"bounds": null, "review_status": "legacy_catalog_region", "description": "Existing verified Afghanistan filtered catalog; no new bounding box inferred"},
+  "tec_inputs": {"format": "modern_hourly_npz", "references": [], "point": {"latitude": 33.02, "longitude": 69.46}, "interpolation": "forbidden"},
+  "temporal": {"start_utc": "2022-05-22T00:00:00Z", "end_utc": "2022-06-21T23:00:00Z", "review_status": "legacy_researcher_accepted"},
+  "rolling_reference": {"days": 15, "min_samples": 15},
+  "anomaly_detection": {"k": 3.0},
+  "historical": {
+    "reference_period": {"start_date": "1999-01-01", "end_date": "2021-12-31"},
+    "strategy": "legacy_archive",
+    "tec_reference": null,
+    "catalog_reference": null,
+    "catalog_filters": {"minimum_magnitude": 6.0, "daily_representative": "maximum_magnitude_per_utc_day", "region": "verified Afghanistan catalog"},
+    "observation_days": 30,
+    "critical_z": 1.96,
+    "n_clusters": 2,
+    "random_state": 42,
+    "review_status": "legacy_researcher_accepted"
+  },
+  "candidate_windows": {"policy": "anchor_based_daily_expansion_v1", "selected_cluster_ids": [], "review_status": "review_only", "published_reference": {"start_utc": "2022-05-28T00:00:00Z", "end_utc": "2022-06-01T23:00:00Z", "inclusive_hours": 120}},
+  "space_weather": {"references": [], "indices": ["kp", "dst", "f107"]},
+  "spatial": {"grid_orientation": "canonical", "grid_shape": [71, 73], "ratio_denominator": "full_target_hours", "windows": [], "execution": "researcher_controlled"},
+  "epz": {"methodology": "legacy_grid_center_reference", "review_status": "legacy_researcher_reviewed", "radius_km": 380.1893963205613, "method_reference": "10.1007/BF00876083", "limitations": ["Literature-motivated descriptive geometry; no validated physical TEC influence boundary"]}
+}

@@ -95,3 +95,13 @@ def test_original_toolkit_raw_response_and_export_are_equivalent(tmp_path, monke
     source.write_text("<pre>Kp index Dst-index\n2022 148 0 27 -17 110.6</pre>", encoding="utf-8")
     with pytest.raises(module.OMNIParseError):
         prepare_space_weather_report(source, TOOLKIT, WINDOW, case_id="synthetic", source_format="omni_response")
+    source.write_text("<pre>Selected parameters:\n 1 Scalar B, nT\n 2 SW Proton Density, N/cm^3\n 3 Kp index\n 4 Dst-index, nT\n 5 f10.7_index\n2011 40 0 3.8 3.2 27 -17 110.6</pre>",encoding="utf-8")
+    window=dict(start_utc="2011-02-09T00:00:00Z",end_utc="2011-02-09T00:00:00Z")
+    with pytest.raises(ValueError,match="columns"):
+        prepare_space_weather_report(source,TOOLKIT,window,case_id="synthetic",source_format="omni_response")
+    variables=["imf_b","proton_density","kp","dst","f107"]
+    result=prepare_space_weather_report(source,TOOLKIT,window,case_id="synthetic",source_format="omni_response",source_variables=variables)
+    assert result["rows"][0]["values"]==dict(kp=2.7,kp_x10=27.0,dst=-17.0,f107=110.6)
+    assert result["provenance"]["source_variables"]==variables
+    with pytest.raises(module.OMNIParseError):
+        prepare_space_weather_report(source,TOOLKIT,window,case_id="synthetic",source_format="omni_response",source_variables=["kp","dst","f107","imf_b","proton_density"])
