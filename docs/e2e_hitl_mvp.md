@@ -1,3 +1,5 @@
+> Historical implementation/evaluation record. Earlier policy and launch instructions describe that checkpoint; see [current closeout](mvp04_closeout.md) for the final architecture and status. Local machine path prefixes are redacted where present; scientific findings are unchanged.
+
 # Human-in-the-Loop Scientific AI Agent MVP
 
 E2E-03 is a completed, researcher-accepted Afghanistan research MVP with
@@ -14,6 +16,10 @@ The opt-in [Scientific Reasoning Enhancement](scientific_reasoning_enhancement.m
 extends this workflow with hourly window contribution diagnostics, saved
 space-weather evidence and bounded follow-up proposals. It preserves the accepted
 assessment schema when disabled and grants no scientific execution authority.
+
+[E2E-04 Phase 1](e2e04_phase1_tohoku.md) extends those interfaces across Afghanistan
+and Tohoku with explicit case choices and leakage-safe historical references.
+Synthetic integration and actual Tohoku scientific validation remain distinct.
 
 ## Architecture and human decisions
 

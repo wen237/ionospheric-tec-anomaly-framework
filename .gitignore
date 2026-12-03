@@ -48,3 +48,8 @@ outputs/
 /docs/day5_e2e_phase8_final_scientific_review.md
 /docs/day5_e2e_phase8c_completion_report.md
 /docs/day5_e2e_post_submission_reliability_review.md
+
+# Original local scientific arrays/catalogs
+*.npy
+*.csv
+*.ionex
