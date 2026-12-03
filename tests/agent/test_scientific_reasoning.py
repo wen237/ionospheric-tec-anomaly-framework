@@ -216,8 +216,13 @@ def test_invalid_follow_up_proposals_are_rejected(reasoning_root, mutation):
         p["proposed_experiment"] = "This proves an earthquake precursor."
     else:
         p["supporting_evidence"][0]["result_id"] = "R9"
-    with pytest.raises(ValueError):
-        _check_assessment(final, {"R1": result}, tools, reasoning_enabled=True)
+    if mutation=='causal':
+        checked,flags=_check_assessment(final,{'R1':result},tools,reasoning_enabled=True)
+        assert not flags and checked['scientific_review_issues'][0]['advisory']
+        assert checked['follow_up_experiments'][0]['execution_eligible'] is False
+    else:
+        with pytest.raises(ValueError):
+            _check_assessment(final, {"R1": result}, tools, reasoning_enabled=True)
 
 
 def test_valid_proposal_and_exact_space_weather_citations(reasoning_root):

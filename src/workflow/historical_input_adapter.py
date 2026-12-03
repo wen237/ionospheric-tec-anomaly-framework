@@ -20,6 +20,7 @@ class HistoricalDailyTECResult:
     end_date: date
     hourly_result: HourlyTECResult
     n_days: int
+    temporal_provenance: dict | None = None
 
 
 def prepare_historical_daily_tec(
@@ -143,4 +144,10 @@ def prepare_historical_daily_tec(
         end_date=end_date,
         hourly_result=hourly_result,
         n_days=expected_days,
+        temporal_provenance=dict(framework_scope="B+C", cadence_hours=1,
+            resolution_origin="historical_tec", timestamp_convention="UTC",
+            temporal_interpolation="linear_internal_gaps" if hourly_result.interpolated_mask.any() else "none_in_this_preparation",
+            interpolation_authorized=allow_interpolation, upstream_interpolation="unknown",
+            input_observations=len(epochs), hourly_observations=expected_hours,
+            interpolated_observations=int(hourly_result.interpolated_mask.sum())),
     )

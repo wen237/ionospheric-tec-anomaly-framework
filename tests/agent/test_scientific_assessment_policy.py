@@ -98,10 +98,11 @@ def test_framework_interpretation_is_not_rejected_for_unresolved_physics(text):
     "The evidence confirms that the anomaly is a precursor.",
     "This does not establish causality, but confirms a causal mechanism.",
 ])
-def test_framework_wording_does_not_exempt_physical_or_predictive_overclaims(text):
-    with pytest.raises(agent.AssessmentValidationError) as raised:
-        agent._check_assessment(assessment(text), deepcopy(RESULTS), SimpleNamespace(mode="post_spatial"))
-    assert {p["code"] for p in raised.value.issues} == {"causal_or_predictive_narrative_requires_review"}
+def test_strong_interpretations_are_preserved_with_advisory_notes(text):
+    checked,flags=agent._check_assessment(assessment(text),deepcopy(RESULTS),SimpleNamespace(mode="post_spatial"))
+    assert flags==[] and checked['scientific_inferences'][0]['text']==text
+    assert any(n['code']=='causal_or_predictive_narrative_requires_review' for n in checked['scientific_review_issues'])
+    assert checked['evidence_validation']['scientific_interpretation_verified'] is False
 
 
 @pytest.mark.parametrize("problem,expected", [
@@ -276,12 +277,11 @@ def test_coordinated_explicit_limitations_are_not_double_negation(text):
     "These data confirm framework consistency and earthquake causality.",
     AVAILABILITY_LIMITATION + " This proves an earthquake precursor.",
 ])
-def test_coordinated_negation_keeps_overclaim_and_ambiguous_scope_rejection(text):
-    proposed = assessment()
-    proposed["limitations"] = [text]
-    with pytest.raises(agent.AssessmentValidationError) as raised:
-        agent._check_assessment(proposed, deepcopy(RESULTS), SimpleNamespace(mode="post_spatial"))
-    assert {issue["code"] for issue in raised.value.issues} == {"causal_or_predictive_narrative_requires_review"}
+def test_coordinated_interpretive_language_is_advisory(text):
+    proposed=assessment();proposed['limitations']=[text]
+    checked,flags=agent._check_assessment(proposed,deepcopy(RESULTS),SimpleNamespace(mode="post_spatial"))
+    assert flags==[] and checked['limitations']==[text]
+    assert checked['scientific_review_issues'][0]['advisory'] is True
 
 
 def test_offline_adapter_receives_scalar_guidance_and_handles_both_original_failures():

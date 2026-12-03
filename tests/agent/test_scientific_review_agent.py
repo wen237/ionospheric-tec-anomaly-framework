@@ -240,6 +240,10 @@ def test_rejects_or_flags_unsupported_claims(pre_root, mutation):
         final["recommendation"].update(action="investigate_candidate", cluster_id=1)
     run = run_agent(FakeModel([[call("get_temporal_summary")], [call("submit_assessment", final, "done")]]),
                     EvidenceTools(pre_root, "pre_spatial"), "Interpret.")
+    if mutation=='causal':
+        assert run['status']=='submitted_for_researcher_review' and not run['flags']
+        assert run['assessment']['scientific_review_issues'][0]['advisory']
+        return
     assert run["status"] in ("rejected_assessment", "flagged_abstention")
     assert run["assessment"]["recommendation"]["action"] == "abstain"
     assert run["flags"]
@@ -337,6 +341,10 @@ def test_reference_recovery_does_not_relax_scientific_checks(pre_root, unsupport
     run = run_agent(FakeModel([[call("get_temporal_summary")], [call("submit_assessment", bad, "first")],
                               [call("submit_assessment", corrected, "second")]]),
                     EvidenceTools(pre_root, "pre_spatial"), "Review.")
+    if unsupported in ('causal','predictive'):
+        assert run['status']=='submitted_for_researcher_review' and len(run['trace'])==3
+        assert run['assessment']['scientific_review_issues'] and not run['flags']
+        return
     assert run["status"] in ("rejected_assessment", "flagged_abstention") and len(run["trace"]) == 3
     assert run["assessment"]["recommendation"]["action"] == "abstain" and run["flags"]
 
@@ -456,7 +464,7 @@ def test_combined_validation_errors_are_aggregated_and_distinct():
     with pytest.raises(AssessmentValidationError) as raised:
         _check_assessment(proposed, {"R1": dict(ok=True, data=dict(analysis=dict(result_hours=744)))}, SimpleNamespace(mode="pre_spatial"))
     assert {p["code"] for p in raised.value.issues} == {"unsupported_observed_value", "invalid_evidence_reference",
-        "recommendation_outside_evidence_mode", "unexpected_cluster_recommendation", "causal_or_predictive_narrative_requires_review"}
+        "recommendation_outside_evidence_mode", "unexpected_cluster_recommendation"}
     assert not raised.value.truncated
 
 
@@ -496,7 +504,7 @@ def test_combined_failures_allow_one_model_correction_and_preserve_evidence(pre_
 
 
 @pytest.mark.parametrize("second_kind,outcome", [("wrong_value", "rejected_second_submission"),
-    ("repeated_combination", "rejected_second_submission"), ("causal", "flagged_second_submission"),
+    ("repeated_combination", "rejected_second_submission"), ("causal", "valid_corrected_submission"),
     ("invalid_structure", "uncorrectable_assessment_failure")])
 def test_combined_recovery_failure_has_an_explicit_final_outcome(pre_root, second_kind, outcome):
     second = _reference_submission("/data/analysis/result_hours")
@@ -508,6 +516,10 @@ def test_combined_recovery_failure_has_an_explicit_final_outcome(pre_root, secon
         [call("submit_assessment", second, "second")], [call("submit_assessment", _reference_submission("/data/analysis/result_hours"), "never")]]),
         EvidenceTools(pre_root, "pre_spatial"), "Review.")
     assert run["assessment_outcome"] == outcome and len(run["trace"]) == 3
+    if second_kind=='causal':
+        assert run['status']=='submitted_for_researcher_review' and not run['flags']
+        assert run['assessment']['scientific_review_issues'][0]['advisory']
+        return
     assert run["status"] in ("rejected_assessment", "flagged_abstention")
     assert run["assessment"]["recommendation"]["action"] == "abstain"
     error = run["trace"][-1]["calls"][0]["result"]["error"]
@@ -558,14 +570,9 @@ def test_causal_language_negation_keeps_researcher_review(text, flagged):
     from src.agent.scientific_review_agent import _check_assessment, STATE
     ref = dict(result_id="R1", pointer="/data/counts")
     proposed = submission(inferences=[dict(text=text, evidence=[ref])])
-    if flagged:
-        with pytest.raises(AssessmentValidationError) as raised:
-            _check_assessment(proposed, {"R1": dict(ok=True, data=dict(counts=3))}, SimpleNamespace(mode="pre_spatial"))
-        assert [p["code"] for p in raised.value.issues] == ["causal_or_predictive_narrative_requires_review"]
-    else:
-        checked, flags = _check_assessment(proposed, {"R1": dict(ok=True, data=dict(counts=3))}, SimpleNamespace(mode="pre_spatial"))
-        assert flags == []
-        assert checked["scientific_inferences"][0]["text"] == text
+    checked,flags=_check_assessment(proposed,{'R1':dict(ok=True,data=dict(counts=3))},SimpleNamespace(mode='pre_spatial'))
+    assert not flags and checked['scientific_inferences'][0]['text']==text
+    assert bool(checked.get('scientific_review_issues')) is flagged
     assert STATE["researcher_review"].startswith("REQUIRED")
     assert STATE["execution_eligible"] is False
 
@@ -714,6 +721,32 @@ def test_provider_errors_do_not_log_secret_text(pre_root):
     run = run_agent(BrokenModel(), EvidenceTools(pre_root, "pre_spatial"), "Review.")
     assert run["flags"] == ["model_adapter_error"]
     assert "SECRET_SENTINEL" not in compact(run)
+
+
+@pytest.mark.parametrize("failure,stage,exception_class", [
+    ("sdk", "sdk_request_or_response_parse", "TimeoutError"),
+    ("adaptation", "response_adaptation", "AttributeError"),
+])
+def test_first_response_adapter_failure_preserves_safe_stage_without_retry(pre_root, tmp_path, failure, stage, exception_class):
+    calls = []
+    def create(**kwargs):
+        calls.append(True)
+        if failure == "sdk":
+            raise TimeoutError("SECRET_SENTINEL request body and credentials")
+        return SimpleNamespace(status="completed", incomplete_details=None, output=["SECRET_SENTINEL"])
+    model = OpenAIModel("offline-model", client=SimpleNamespace(responses=SimpleNamespace(create=create)))
+    evidence = EvidenceTools(pre_root, "pre_spatial")
+    run = run_agent(model, evidence, "Offline failure reproduction.", citation_protocol="fact_registry_v1")
+    assert calls == [True]
+    assert run["status"] == "abstained" and run["assessment_outcome"] == "no_valid_assessment"
+    assert run["flags"] == ["model_adapter_error"] and run["trace"] == []
+    assert run["evidence_actually_inspected"] == [] and run["fact_registry"]["facts"] == []
+    assert run["adapter_error"] == dict(stage=stage, exception_class=exception_class, turn=1)
+    destination = tmp_path / "saved_failure"
+    save_run(destination, run, evidence)
+    assert (destination / "agent_trace.json").read_bytes() == b"[]\n"
+    assert load(destination / "run_record.json")["adapter_error"] == run["adapter_error"]
+    assert all("SECRET_SENTINEL" not in p.read_text(encoding="utf-8") for p in destination.iterdir())
 
 
 def test_cli_fake_mode_writes_trace_without_sdk_or_network(pre_root, tmp_path):

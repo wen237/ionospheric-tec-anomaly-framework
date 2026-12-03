@@ -57,6 +57,12 @@ def load_bound(evidence, kind, pin):
         if evidence.status.get("spatial") != "validated_snapshot":
             raise ValueError("Saved spatial comparison is required")
         record = report["diagnostic"]
+        if getattr(evidence, "case_adapter", False):
+            case = evidence.case_config.to_dict()
+            from src.workflow.scientific_case import framework_resolution, framework_threshold
+            resolution = framework_resolution(evidence.case_config, "D")
+            if record["parameters"] != dict(reference_days=case["rolling_reference"]["days"], k=framework_threshold(evidence.case_config,"D"), samples_per_day=resolution["samples_per_day"], grid_orientation="canonical"):
+                raise ValueError("Window diagnostics differ from case-specific scientific parameters")
         if (report["record_type"] != "saved_window_investigation" or report["schema_version"] != 1
                 or report["event"] != evidence.bundle["record"]["confirmed_event"]):
             raise ValueError("Unsupported window investigation")
@@ -70,7 +76,8 @@ def load_bound(evidence, kind, pin):
         a = load_hourly_snapshot(hourly_raw)
         # Recompute saved-observation summaries only. No detector is called.
         recomputed = build_window_diagnostic(a, record["baseline"], record["extended"],
-                                            case_id=report["case_id"], selected_cells=record["selected_cells"])
+            case_id=report["case_id"], selected_cells=record["selected_cells"],
+            parameters=record["parameters"] if getattr(evidence, "case_adapter", False) else None)
         if compact(record) != compact(recomputed):
             raise ValueError("Inconsistent window diagnostic")
         for segment, label in (("baseline", "A"), ("extended", "B")):
@@ -101,7 +108,15 @@ def dispatch(evidence, name, args):
         view = evidence.reasoning_views["space_weather"]["report"]
         refs = evidence._refs(evidence.reasoning_bindings["space_weather"]["artifact"])
         if name == "get_space_weather_summary":
-            return {key: view[key] for key in ("case_id", "window", "provenance", "resolution", "summary", "absent_utc_rows", "limitations")}, refs
+            result = {key: view[key] for key in ("case_id", "window", "provenance", "resolution", "summary", "absent_utc_rows", "limitations")}
+            if getattr(evidence,"case_adapter",False):
+                from src.workflow.space_weather_evidence import describe_export_cadence
+                result["export_cadence_diagnostics"] = describe_export_cadence(view)
+                result["summary"] = {key: dict(summary, minimum_utc_hours=[
+                    row["timestamp_utc"] for row in view["rows"]
+                    if row["values"][key] is not None and row["values"][key] == summary["minimum"]
+                ][:summary["extrema_timestamp_limit"]]) for key, summary in view["summary"].items()}
+            return result, refs
         from src.workflow.window_sensitivity import bounds
         interval = bounds(args)
         if (interval["inclusive_hours"] > 24 or interval["start_utc"] < view["window"]["start_utc"]
@@ -114,7 +129,7 @@ def dispatch(evidence, name, args):
     pin = evidence.reasoning_bindings["window_sensitivity"]
     refs = evidence._refs(pin["artifact"], str(PurePosixPath(pin["artifact"]).parent / "hourly_snapshot.npz"))
     if name == "get_window_contribution_summary":
-        return {key: value for key, value in d.items() if key not in ("additional_hourly", "selected_cells")}, refs
+        return {key: value for key, value in d.items() if key not in ("additional_hourly", "additional_observations", "selected_cells")}, refs
     if name == "inspect_window_contribution_cell":
         return cell_summary(a, masks(a, d["baseline"], d["extended"]), **args), refs
     rows = hourly_rows(a, d["baseline"], d["extended"], **args)

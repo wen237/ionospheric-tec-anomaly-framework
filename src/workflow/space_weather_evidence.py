@@ -12,6 +12,7 @@ import importlib.util
 from io import StringIO
 import math
 from pathlib import Path
+import re
 import sys
 
 from src.workflow.window_sensitivity import bounds, utc_epoch, utc_string
@@ -137,7 +138,7 @@ def build_space_weather_report(records, window, *, case_id, provenance):
                 limitations=list(LIMITATIONS), execution_eligible=False, human_approval_required=True)
 
 
-def prepare_space_weather_report(source_path, module_path, window, *, case_id, source_format="csv"):
+def prepare_space_weather_report(source_path, module_path, window, *, case_id, source_format="csv", source_variables=None):
     toolkit, code_pin = load_toolkit(module_path)
     path = Path(source_path)
     raw = path.read_bytes()
@@ -148,7 +149,29 @@ def prepare_space_weather_report(source_path, module_path, window, *, case_id, s
         interface = "save_csv exported CSV; already processed values"
     elif source_format == "omni_response":
         # This is the existing implementation's offline parsing interface.
-        records = toolkit.OMNIWebDownloader._parse_response(raw.decode("utf-8"), list(INDICES))
+        selected = list(INDICES) if source_variables is None else list(source_variables)
+        if (toolkit.OMNIWebDownloader._validate_variables(selected) != selected or not set(INDICES) <= set(selected)):
+            raise ValueError("Declare the complete source parameter order including kp, dst and f107")
+        content = raw.decode("utf-8")
+        lines = toolkit.OMNIWebDownloader._html_to_text(content).splitlines()
+        labels = {}
+        for line in lines:
+            if re.match(r"^\s*\d{4}\s+\d{1,3}\s+\d{1,2}\s+", line):
+                if len(line.split()) != 3 + len(selected):
+                    raise ValueError("Saved response columns differ from the declared complete source parameter order")
+            else:
+                match = re.match(r"^\s*(\d+)\s+(.+?)\s*$", line)
+                if match:
+                    index = int(match.group(1))
+                    if index in labels:
+                        raise ValueError("Duplicate saved response parameter label")
+                    labels[index] = match.group(2)
+        if labels:
+            if set(labels) != set(range(1, len(selected)+1)):
+                raise ValueError("Incomplete numbered parameter labels")
+            for index, key in enumerate(selected, 1):
+                toolkit.OMNIWebDownloader._validate_selected_parameters(labels[index], [key])
+        records = toolkit.OMNIWebDownloader._parse_response(content, selected)
         interface = "OMNIWebDownloader._parse_response; no downloader instance or retrieval"
     else:
         raise ValueError("Use csv or omni_response")
@@ -156,6 +179,7 @@ def prepare_space_weather_report(source_path, module_path, window, *, case_id, s
         provider="NASA OMNIWeb", product="OMNI2 hourly", service_url=toolkit.OMNI_URL,
         input=dict(identity=path.name, format=source_format, **metadata(raw)), toolkit=code_pin,
         integration_interface=interface, retrieval_performed=False,
+        **({"source_variables": selected} if source_format == "omni_response" and source_variables is not None else {}),
         record_time_convention="Toolkit naive timestamps mean UTC; aware timestamps are normalized to UTC"))
 
 
@@ -175,3 +199,37 @@ def validate_space_weather_report(report):
         elif any(v is not None for v in row["values"].values()):
             raise ValueError("Absent observations cannot carry values")
     return build_space_weather_report(records, report["window"], case_id=report["case_id"], provenance=report["provenance"])
+
+
+def describe_export_cadence(report):
+    """Describe export repetition within native-cadence bins, not independence.
+
+    UTC bins label the exported index intervals. They do not establish the
+    physical observation/publication time, especially for daily F10.7.
+    Equal values across distinct bins are retained as distinct exported bins.
+    """
+    result = {}
+    for key in INDICES:
+        cadence = report["resolution"][key]["native_resolution_hours"]
+        groups = {}
+        for row in report["rows"]:
+            epoch = utc_epoch(row["timestamp_utc"])
+            start = epoch // (cadence*3600) * cadence*3600
+            groups.setdefault(start,[]).append(row)
+        complete, consistent, conflicts, repeated, available = 0,0,0,0,0
+        for rows in groups.values():
+            values = [r["values"][key] for r in rows if r["source_row_present"] and r["values"][key] is not None]
+            available += bool(values)
+            is_complete = len(rows)==cadence and len(values)==cadence
+            complete += is_complete
+            consistent += bool(values) and len(set(values))==1
+            conflicts += len(set(values))>1
+            if len(set(values))==1:
+                repeated += max(0,len(values)-1)
+        result[key] = dict(native_resolution_hours=cadence,exported_resolution_hours=1,
+            covered_export_native_intervals=len(groups),intervals_with_values=available,
+            complete_export_native_intervals=complete,single_value_export_native_intervals=consistent,
+            intervals_with_multiple_values=conflicts,repeated_rows_within_single_value_intervals=repeated,
+            independent_measurement_count=None,
+            interpretation="Exported UTC bins and repeated rows; independence and original measurement times are not inferred")
+    return result

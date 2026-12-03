@@ -1,14 +1,16 @@
 """Validated single-file modern GIM NPZ input (GIM-3B.1/3B.2).
 
 The output is in TECU, with ascending physical latitude.  A daily IONEX
-file's 25th (next-day 00 UTC) epoch is retained; multi-day de-duplication
-belongs to the next integration stage.
+file's validated 13th/25th (next-day 00 UTC) epoch is retained only in this
+raw inspection result. Every series/window adapter excludes that endpoint.
 """
 
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from .gim_cadence import validate_daily_epochs
 
 
 @dataclass(frozen=True)
@@ -18,13 +20,14 @@ class ModernGIMData:
     lat: np.ndarray           # ascending -87.5 ... 87.5
     lon: np.ndarray           # ascending -180 ... 180
     source_file: str
+    cadence_hours: int = 1
 
 
 def load_modern_gim_day(file_path: str | Path) -> ModernGIMData:
-    """Load and validate one CODE-style hourly GIM day from modern NPZ.
+    """Load and validate one original hourly or two-hourly GIM daily product.
 
     No interpolation, unit rescaling, temporal trimming, or data mutation.
-    This V1 contract targets the 71 x 73 global grid and 25 hourly epochs.
+    Targets the 71 x 73 global grid and 13 two-hourly or 25 hourly epochs.
     """
     path = Path(file_path).expanduser().resolve()
     if not path.is_file():
@@ -41,21 +44,12 @@ def load_modern_gim_day(file_path: str | Path) -> ModernGIMData:
         lon = np.array(archive["lon"], dtype=np.float64, copy=True)
         source_file = str(archive["source_file"].item()) if "source_file" in archive.files else path.name
 
-    if tec.ndim != 3 or tec.shape != (25, 71, 73):
-        raise ValueError(f"Expected TEC shape (25, 71, 73); received {tec.shape}.")
-    if epochs.shape != (25,) or epochs.dtype.kind != "M":
-        raise ValueError("epochs must be a (25,) datetime64 array.")
-    if np.isnat(epochs).any():
-        raise ValueError("epochs must not contain NaT.")
-    if not np.array_equal(epochs, epochs.astype("datetime64[s]").astype(epochs.dtype)):
-        raise ValueError("epochs must align to whole seconds.")
+    if tec.ndim != 3 or tec.shape not in ((25, 71, 73), (13, 71, 73)):
+        raise ValueError(f"Expected TEC shape (25, 71, 73) or (13, 71, 73); received {tec.shape}.")
+    if epochs.shape != (tec.shape[0],) or epochs.dtype.kind != "M":
+        raise ValueError("epochs must be a datetime64 array matching the TEC time axis.")
+    cadence = validate_daily_epochs(epochs, require_endpoint=True)
     epochs = epochs.astype("datetime64[s]")
-    expected_epochs = epochs[0] + np.arange(25).astype("timedelta64[h]")
-    if not np.array_equal(epochs, expected_epochs):
-        raise ValueError("epochs must be 25 consecutive hourly UTC instants.")
-    # Single daily IONEX products must start at 00:00 UTC.
-    if epochs[0].astype("datetime64[D]") != epochs[0]:
-        raise ValueError("Daily GIM epochs must begin at 00:00 UTC.")
 
     expected_lat = np.linspace(-87.5, 87.5, 71)
     expected_lon = np.linspace(-180.0, 180.0, 73)
@@ -79,4 +73,5 @@ def load_modern_gim_day(file_path: str | Path) -> ModernGIMData:
     if np.any(tec < 0):
         raise ValueError("TEC contains negative values.")
 
-    return ModernGIMData(tec=tec, epochs=epochs, lat=lat, lon=lon, source_file=source_file)
+    return ModernGIMData(tec=tec, epochs=epochs, lat=lat, lon=lon, source_file=source_file,
+                         cadence_hours=cadence.cadence_hours)

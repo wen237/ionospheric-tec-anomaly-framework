@@ -26,12 +26,15 @@ class ClusteringEnvironment:
 def get_clustering_environment(
     n_clusters: int = 2,
     random_state: int = 42,
+    n_init: int | None = None,
 ) -> ClusteringEnvironment:
     """Record the environment and effective K-Means defaults."""
 
+    options = {} if n_init is None else {"n_init": n_init}
     model = sklearn.cluster.KMeans(
         n_clusters=n_clusters,
         random_state=random_state,
+        **options,
     )
 
     return ClusteringEnvironment(

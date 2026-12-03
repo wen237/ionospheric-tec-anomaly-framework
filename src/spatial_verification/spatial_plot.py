@@ -49,6 +49,7 @@ def create_spatial_anomaly_figure(
     magnitude: float,
     grid_orientation: str = "legacy",
     show_boundaries: bool = False,
+    cadence_hours: int = 1,
 ) -> Figure:
     """Create a paper-style spatial anomaly figure.
 
@@ -70,9 +71,10 @@ def create_spatial_anomaly_figure(
     if end_time < start_time:
         raise ValueError("end_time must not precede start_time.")
 
-    expected_steps = (
-        int((end_time - start_time).total_seconds() // 3600) + 1
-    )
+    from src.data.gim_cadence import align_native_window
+    alignment = align_native_window(start_time.replace(tzinfo=None), end_time.replace(tzinfo=None),
+                                    cadence_hours, policy="within_requested_interval")
+    expected_steps = alignment["observation_count"]
     if result.window_steps != expected_steps:
         raise ValueError("Window duration does not match result.window_steps.")
 
@@ -274,6 +276,7 @@ def save_spatial_anomaly_plot(
     magnitude: float,
     grid_orientation: str = "legacy",
     show_boundaries: bool = False,
+    cadence_hours: int = 1,
 ) -> Path:
     """Save a paper-style spatial anomaly PNG."""
     if not isinstance(output_path, Path):
@@ -291,6 +294,7 @@ def save_spatial_anomaly_plot(
         magnitude=magnitude,
         grid_orientation=grid_orientation,
         show_boundaries=show_boundaries,
+        cadence_hours=cadence_hours,
     )
 
     try:

@@ -35,6 +35,7 @@ class TECTimeSeries:
 
     latitude_index: int
     longitude_index: int
+    temporal_provenance: dict | None = None
 
 
 def _validate_inputs(

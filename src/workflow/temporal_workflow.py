@@ -21,6 +21,7 @@ from .planning_evidence import (
     build_temporal_evidence, load_historical_bc_evidence,
 )
 from .window_planning import plan_anchor_based_daily_windows
+from src.data.gim_cadence import require_native
 
 
 _REVIEW_INPUT_ID = "computed:temporal-review-input-series-v1"
@@ -33,6 +34,28 @@ class TemporalWorkflowResult:
     time_series: TECTimeSeries
     anomaly_result: TemporalAnomalyResult
     plot_path: Path
+
+
+def prepare_native_temporal_evidence(time_series, *, case_id, analysis_start, analysis_end,
+        reference_days=15, threshold_multiplier=3.0, min_reference_samples=None, provenance=None):
+    """Compute A at native epochs without requiring B+C or a window selection."""
+    if not isinstance(time_series, TECTimeSeries) or time_series.temporal_provenance is None:
+        raise ValueError("Native A preparation requires explicit original GIM provenance")
+    require_native(time_series.temporal_provenance)
+    cadence = time_series.temporal_provenance["cadence_hours"]
+    from src.data.gim_cadence import align_native_window
+    alignment = align_native_window(analysis_start, analysis_end, cadence,
+        policy=time_series.temporal_provenance.get("window_alignment", {}).get("policy", "exact_epochs"))
+    first = datetime.fromisoformat(alignment["first_native_epoch_utc"].removesuffix("Z"))
+    if not len(time_series.epochs) or time_series.epochs[0] > first - timedelta(days=reference_days):
+        raise ValueError("Native input lacks the full calendar reference period")
+    detected = detect_temporal_anomalies(time_series.tec, time_series.epochs, reference_days=reference_days,
+        threshold_multiplier=threshold_multiplier, min_reference_samples=min_reference_samples)
+    selected = np.array([analysis_start <= t <= analysis_end for t in detected.epochs], dtype=bool)
+    detected = replace(detected, **{name:getattr(detected,name)[selected].copy() for name in (
+        "epochs", "observed", "q1", "median", "q3", "upper_bound", "lower_bound", "anomaly")})
+    return build_temporal_evidence(detected, case_id=case_id, expected_start=analysis_start,
+        expected_end=analysis_end, input_time_convention="naive_utc", provenance=provenance, time_series=time_series)
 
 
 def run_temporal_review(
@@ -53,8 +76,8 @@ def run_temporal_review(
 ) -> tuple[dict, dict, dict]:
     """Compute A once and return (temporal evidence, historical context, proposal).
 
-    All artifacts retain their existing V1 schemas. Mode must explicitly be
-    ``retrospective``. Bounds are inclusive hourly samples under the declared
+    Existing V1 evidence remains supported; explicit native provenance produces
+    V2 observations. Mode must explicitly be ``retrospective``. Bounds are UTC intervals under the declared
     ``naive_utc`` or ``aware_utc`` convention; local time is never inferred.
     The full supplied series must be ordered, unique UTC hours and start at
     least reference_days before analysis_start (the detector's calendar startup
@@ -90,6 +113,7 @@ def run_temporal_review(
         raise ValueError("This review workflow requires explicit retrospective mode.")
     if not isinstance(time_series, TECTimeSeries):
         raise TypeError("time_series must be a TECTimeSeries.")
+    require_native(time_series.temporal_provenance)
     _text(case_id, "case_id")
     if input_time_convention not in ("naive_utc", "aware_utc"):
         raise ValueError("Declare input_time_convention as naive_utc or aware_utc.")
@@ -110,7 +134,14 @@ def run_temporal_review(
     if min_reference_samples is not None:
         min_reference_samples = _integer(min_reference_samples, "min_reference_samples", 1, reference_days)
     try:
-        reference_start = start - timedelta(days=reference_days)
+        first_target = start
+        if snapshot.temporal_provenance is not None:
+            from src.data.gim_cadence import align_native_window
+            resolution = snapshot.temporal_provenance
+            alignment = align_native_window(start.replace(tzinfo=None), end.replace(tzinfo=None),
+                resolution["cadence_hours"], policy=resolution.get("window_alignment", {}).get("policy", "exact_epochs"))
+            first_target = datetime.fromisoformat(alignment["first_native_epoch_utc"].replace("Z", "+00:00"))
+        reference_start = first_target - timedelta(days=reference_days)
     except OverflowError as exc:
         raise ValueError("Reference period exceeds the supported UTC calendar.") from exc
     if times[0] > reference_start:

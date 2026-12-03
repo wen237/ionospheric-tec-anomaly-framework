@@ -35,6 +35,7 @@ from .planning_evidence import (
     build_temporal_evidence,
     evidence_to_json,
 )
+from src.data.gim_cadence import align_native_window, observation_units
 
 
 POLICY_NAME = "anchor_based_daily_expansion_v1"
@@ -96,7 +97,7 @@ def _temporal(evidence):
 
         epochs, codes = [], []
         values = {name: [] for name in _VALUES}
-        for row in evidence["hourly"]:
+        for row in evidence["observations"] if evidence["schema_version"] == 2 else evidence["hourly"]:
             if type(row["result_present"]) is not bool:
                 raise ValueError("result_present must be boolean.")
             if not row["result_present"]:
@@ -128,6 +129,7 @@ def _temporal(evidence):
             expected_start=input_epoch(evidence["analysis"]["start_utc"]),
             expected_end=input_epoch(evidence["analysis"]["end_utc"]),
             input_time_convention=convention, provenance=_source_provenance(evidence), time_series=series,
+            temporal_provenance=evidence.get("temporal_resolution"),
         )
         _same_contract(evidence, rebuilt)
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
@@ -161,7 +163,8 @@ def _historical(evidence):
 
 def _daily(evidence):
     days = {}
-    for row in evidence["hourly"]:
+    cadence = evidence.get("temporal_resolution", {}).get("cadence_hours", 1)
+    for row in evidence.get("observations", evidence.get("hourly", [])):
         day = _utc(row["timestamp_utc"], hourly=True).date()
         if day not in days:
             days[day] = {name: 0 for name in _CLASSIFICATIONS}
@@ -169,7 +172,7 @@ def _daily(evidence):
     daily = []
     for day, counts in sorted(days.items()):
         evidence_hours = sum(counts.values())
-        outside = 24 - evidence_hours
+        outside = 24 // cadence - evidence_hours
         missing = counts["missing_timestamp"] + outside
         quality_reasons = []
         if missing:
@@ -180,7 +183,7 @@ def _daily(evidence):
             date_utc=day.isoformat(), positive=counts["positive"], negative=counts["negative"],
             valid_normal=counts["valid_normal"], unclassifiable=counts["unclassifiable"],
             missing_hours=missing, explicit_missing_hours=counts["missing_timestamp"],
-            outside_analysis_hours=outside, expected_hours=24, evidence_hours=evidence_hours,
+            outside_analysis_hours=outside, expected_hours=24 // cadence, evidence_hours=evidence_hours,
             quality_complete=not quality_reasons, quality_reasons=quality_reasons,
         ))
     return daily
@@ -188,16 +191,19 @@ def _daily(evidence):
 
 def aggregate_temporal_days(temporal_evidence: dict) -> list[dict]:
     """Return validated UTC daily counts, including partial-day missing hours."""
-    return _daily(_temporal(temporal_evidence))
+    evidence = _temporal(temporal_evidence)
+    result = _daily(evidence)
+    return observation_units(result) if evidence["schema_version"] == 2 else result
 
 
 def _assessment(day, daily, polarity):
     date_utc = day.isoformat()
     evidence = daily.get(date_utc)
     if evidence is None:
+        expected = next(iter(daily.values()), {"expected_hours":24})["expected_hours"]
         evidence = dict(date_utc=date_utc, positive=0, negative=0, valid_normal=0, unclassifiable=0,
-                        missing_hours=24, explicit_missing_hours=0, outside_analysis_hours=24,
-                        expected_hours=24, evidence_hours=0, quality_complete=False,
+                        missing_hours=expected, explicit_missing_hours=0, outside_analysis_hours=expected,
+                        expected_hours=expected, evidence_hours=0, quality_complete=False,
                         quality_reasons=["outside_evidence"])
     pos, neg = evidence["positive"], evidence["negative"]
     if polarity == 0:
@@ -358,7 +364,7 @@ def plan_anchor_based_daily_windows(
             for day in report["evaluated_days"] if not day["quality_complete"]
         ]
     any_candidate = any(report["status"] == "candidate" for report in reports)
-    return dict(
+    result = dict(
         report_type="anchor_based_daily_window_proposal", schema_version=1,
         policy_name=POLICY_NAME, mode=mode, review_only=True, case_event=event,
         status="candidates_proposed" if any_candidate else "abstained",
@@ -373,3 +379,39 @@ def plan_anchor_based_daily_windows(
                      "Upstream observation quality is not established by classifications or source hashes.",
                      "Framework D target/reference data coverage has not been checked."],
     )
+    if temporal["schema_version"] == 2:
+        cadence = temporal["temporal_resolution"]["cadence_hours"]
+        result = observation_units(result)
+        result.update(schema_version=2, temporal_resolution=temporal["temporal_resolution"],
+            scientific_rule="At least one valid target-polarity native observation and no opposite-polarity observations per UTC day.",
+            data_quality_rule=f"Require all {24 // cadence} native observations per day present and classifiable.")
+        for report in result["anchor_reports"]:
+            window = report["candidate_window"]
+            if window is not None:
+                window["bounds"] = "inclusive_UTC_interval_native_observations"
+                window["native_alignment"] = align_native_window(
+                    _utc(window["start_utc"]).replace(tzinfo=None), _utc(window["end_utc"]).replace(tzinfo=None),
+                    cadence, policy="within_requested_interval")
+    return result
+
+
+def preview_anchor_based_daily_windows(temporal_evidence, historical_evidence, *, case_event):
+    """Evaluate all saved anchors without selecting any for an experiment.
+
+    Reuse the authoritative expansion calculation; selection remains a separate
+    researcher action. Numeric cluster IDs have meaning only in this evidence.
+    """
+    historical = _historical(historical_evidence)
+    ids = [a["cluster_id"] for a in historical["historical_summary"]["clustering"]["temporal_anchors"]]
+    result = plan_anchor_based_daily_windows(temporal_evidence, historical, case_event=case_event,
+        selected_cluster_ids=ids, mode="retrospective")
+    result.update(report_type="anchor_based_daily_window_preview", evidence_role="rule_based_candidate",
+        researcher_selected_cluster_ids=[], execution_eligible=False, human_approval_required=True,
+        selection_state="unchanged; read-only previews do not select anchors or authorize Framework D")
+    for report in result["anchor_reports"]:
+        report.update(selected=False, evidence_role="rule_based_candidate", preview_evaluated=True)
+        if report["candidate_window"] is not None:
+            daily = [d for d in result["daily_evidence"] if d["date_utc"] in report["included_days"]]
+            report["candidate_counts"] = {k: sum(d[k] for d in daily)
+                for k in ("positive", "negative", "valid_normal", "unclassifiable")}
+    return result

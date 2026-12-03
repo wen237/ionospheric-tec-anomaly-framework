@@ -1,7 +1,7 @@
 """Modern GIM input for Framework D; no scientific computation is changed.
 
 Grid rows are in ascending physical latitude, unlike legacy flattened GIM.
-Only hours 00..23 from each owning daily file enter this adapter via bridge.
+Only validated owning-day native epochs enter this adapter via the bridge.
 """
 from collections.abc import Sequence
 from datetime import datetime, timedelta
@@ -25,18 +25,19 @@ def load_spatial_tec_from_modern_gim(
     end_time: datetime,
     *,
     reference_days: int = 15,
+    alignment_policy: str = "exact_epochs",
 ) -> SpatialTECData:
     """Return Framework D's existing input shape, with ascending-latitude rows."""
     data = load_modern_gim_window(
-        file_paths, start_time, end_time, reference_days=reference_days
+        file_paths, start_time, end_time, reference_days=reference_days, alignment_policy=alignment_policy
     )
     if not np.array_equal(data.lat, GIM_LATITUDES) or not np.array_equal(data.lon, GIM_LONGITUDES):
         raise ValueError("Modern GIM coordinates do not match Framework D's global grid.")
-    expected_total = reference_days * 24 + data.window_steps
+    expected_total = reference_days * (24 // data.cadence_hours) + data.window_steps
     if data.tec.shape != (expected_total, 71, 73):
         raise ValueError("Modern GIM window has an unexpected TEC shape.")
     expected_times = tuple(
-        start_time - timedelta(days=reference_days) + timedelta(hours=i)
+        data.timestamps[0] + timedelta(hours=i * data.cadence_hours)
         for i in range(expected_total)
     )
     if data.timestamps != expected_times:
@@ -44,9 +45,10 @@ def load_spatial_tec_from_modern_gim(
     return SpatialTECData(
         tec=data.tec.reshape(expected_total, 71 * 73).copy(),
         timestamps=data.timestamps,
-        samples_per_day=24,
+        samples_per_day=24 // data.cadence_hours,
         reference_days=reference_days,
         window_steps=data.window_steps,
+        temporal_provenance=data.temporal_provenance,
     )
 
 
@@ -56,6 +58,7 @@ def run_spatial_verification_from_modern_gim(
     *,
     reference_days: int = 15,
     k: float = 3.0,
+    alignment_policy: str = "exact_epochs",
 ) -> SpatialAnomalyResult:
     """Opt-in Modern GIM path; retains original Framework D calculation."""
     if not isinstance(window, TemporalWindow):
@@ -66,7 +69,7 @@ def run_spatial_verification_from_modern_gim(
         raise ValueError("k must be finite and non-negative.")
     start_time, end_time = window_to_naive_utc(window)
     spatial = load_spatial_tec_from_modern_gim(
-        file_paths, start_time, end_time, reference_days=reference_days
+        file_paths, start_time, end_time, reference_days=reference_days, alignment_policy=alignment_policy
     )
     return compute_spatial_anomalies(
         tec=spatial.tec,

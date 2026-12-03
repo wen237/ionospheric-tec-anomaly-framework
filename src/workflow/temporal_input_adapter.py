@@ -2,6 +2,7 @@
 """Load GIM data into Framework A's temporal time-series contract."""
 
 from datetime import datetime, timedelta
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,7 @@ def load_temporal_tec_from_gim(
     latitude: float,
     longitude: float,
     reference_days: int = 15,
+    samples_per_day: int = 24,
 ) -> TECTimeSeries:
     """Load reference + analysis TEC for one geographic location.
 
@@ -67,21 +69,25 @@ def load_temporal_tec_from_gim(
         raise ValueError("reference_days must be a positive integer.")
 
     # Reuse Framework D's validated GIM file loader.
+    if type(samples_per_day) is not int or samples_per_day not in (12, 24):
+        raise ValueError("samples_per_day must be 12 or 24")
     spatial_data = load_spatial_tec(
         dataset_dir=str(dataset_dir),
         start_time=start_time,
         end_time=end_time,
         reference_days=reference_days,
+        **({"samples_per_day": samples_per_day} if samples_per_day != 24 else {}),
     )
+    cadence = 24 // samples_per_day
 
     reference_start = start_time - timedelta(days=reference_days)
 
     expected_steps = (
-        int((end_time - reference_start) / timedelta(hours=1)) + 1
+        int((end_time - reference_start) / timedelta(hours=cadence)) + 1
     )
 
     expected_timestamps = tuple(
-        reference_start + timedelta(hours=index)
+        reference_start + timedelta(hours=index * cadence)
         for index in range(expected_steps)
     )
 
@@ -112,7 +118,7 @@ def load_temporal_tec_from_gim(
     oriented_grid = np.flip(raw_grid, axis=1)
 
     # Reuse Framework A's nearest-grid selection.
-    return extract_tec_timeseries(
+    series = extract_tec_timeseries(
         tec=oriented_grid,
         epochs=spatial_data.timestamps,
         latitudes=GIM_LATITUDES,
@@ -120,3 +126,8 @@ def load_temporal_tec_from_gim(
         latitude=latitude,
         longitude=longitude,
     )
+    if cadence != 1:
+        from src.data.gim_cadence import native_provenance
+        series = replace(series, temporal_provenance=native_provenance(cadence,
+            grid_convention="explicit_legacy_north_to_south_corrected_once"))
+    return series

@@ -17,9 +17,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=MODES, required=True)
     parser.add_argument("--model", help="Explicit researcher-configured OpenAI model identifier; required with --live")
+    parser.add_argument('--model-profile',choices=('astra-high',),help='Explicit reviewed Astra high-reasoning/bounded-budget profile')
+    parser.add_argument('--polarity-aligned',action='store_true',help='Require bound approved-window polarity and typed observational roles; retain opposite diagnostics')
+    parser.add_argument('--reviewable-assessment',action='store_true',help='Preserve drafts and bounded engineering revisions; one host-finalized assessment for human review')
+    parser.add_argument('--max-draft-revisions',type=int,default=5,choices=range(6))
+    parser.add_argument('--resume-drafts',type=Path)
+    parser.add_argument('--revision-authorization',help='Explicit researcher authorization for a fresh continuation; not model output')
     parser.add_argument("--evidence-root", type=Path, required=True)
+    parser.add_argument("--case", help="Built-in case ID or explicit scientific case JSON path; use with --case-bundle-binding")
+    parser.add_argument("--case-bundle-binding", type=Path, help="Independent host JSON artifact/SHA-256/size pin for a case evidence manifest")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--question", help="Optional research question; evidence modes remain enforced")
+    parser.add_argument("--max-assessment-submissions", type=int, choices=(1, 2), default=1,
+                        help="Use one to disable assessment correction; transport retries are always disabled")
+    parser.add_argument("--citation-protocol", choices=("fact_registry_v1", "legacy_json_pointer"),
+                        help="Live defaults to Fact IDs; legacy is retained for offline saved/scripted compatibility")
+    parser.add_argument("--reassessment-of", type=Path, help="Prior saved assessment for the same case; hash lineage only, never model evidence or execution approval")
     parser.add_argument("--epz-diagnostic", help="Post-Spatial only: host-approved JSON identity relative to evidence root; use forward slashes")
     parser.add_argument("--epz-sha256", help="Independent researcher-supplied lowercase SHA-256 pin")
     parser.add_argument("--epz-size-bytes", type=int, help="Independent researcher-supplied byte-size pin")
@@ -31,6 +44,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.live and not args.model:
         parser.error("--live requires an explicit --model")
+    if args.model_profile and (args.model!='gpt-6-astra' or not args.polarity_aligned or args.max_assessment_submissions!=1):
+        parser.error('Astra profile requires gpt-6-astra, polarity alignment and exactly one submission')
     # Binding validation precedes filesystem checks or client creation, especially in Pre mode.
     from src.agent.epz_evidence import host_binding
     from src.agent.scientific_evidence_tools import MAX_FILE_BYTES
@@ -46,14 +61,17 @@ def main(argv=None):
             parser.error("Reasoning binding map exceeds byte limit")
         reasoning_bindings = strict_json(args.reasoning_bindings.read_bytes())
     evidence = EvidenceTools(args.evidence_root, args.mode, epz_diagnostic=args.epz_diagnostic,
-        epz_sha256=args.epz_sha256, epz_size_bytes=args.epz_size_bytes, reasoning_bindings=reasoning_bindings)
+        epz_sha256=args.epz_sha256, epz_size_bytes=args.epz_size_bytes, reasoning_bindings=reasoning_bindings,
+        case_config=args.case, case_bundle_binding=None if args.case_bundle_binding is None else strict_json(args.case_bundle_binding.read_bytes()),polarity_aligned=args.polarity_aligned)
+    if args.case_bundle_binding is not None and evidence.bundle is None:
+        parser.error("Case bundle identity/configuration is unavailable or invalid; no model was called")
     if binding is not None and evidence.status.get("epz_diagnostic") != "validated_snapshot":
         parser.error("Bound EPZ evidence is unavailable or invalid; no model was called")
     if any(evidence.status.get(kind) != "validated_snapshot" for kind in evidence.reasoning_bindings):
         parser.error("Bound scientific reasoning evidence is unavailable or invalid; no model was called")
     validate_output_dir(args.output_dir, evidence)
     if args.live:
-        model = OpenAIModel(args.model)
+        model = OpenAIModel(args.model,**({'profile':args.model_profile} if args.model_profile else {}))
     else:
         if args.fake_script.stat().st_size > 128 * 1024:
             parser.error("Fake script exceeds operational byte limit")
@@ -61,8 +79,16 @@ def main(argv=None):
         if type(script) is not list or len(script) > 10:
             parser.error("Fake script must be an array of at most ten call lists")
         model = FakeModel(script)
+    if args.reviewable_assessment:
+        if args.max_assessment_submissions!=1:parser.error('Reviewable workflow permits one final assessment')
+        from src.agent.reviewable_assessment import run_reviewable_agent
+        result=run_reviewable_agent(model,evidence,args.question or QUESTIONS[args.mode],args.output_dir,
+            max_revisions=args.max_draft_revisions,resume_from=args.resume_drafts,researcher_authorization=args.revision_authorization)
+        print('Status: '+result['status']);return
+    if args.resume_drafts:parser.error('Continuation requires --reviewable-assessment')
     run = run_agent(model, evidence, args.question or QUESTIONS[args.mode],
-                    reasoning_enabled=args.scientific_reasoning or bool(evidence.reasoning_bindings))
+                    reasoning_enabled=args.scientific_reasoning or bool(evidence.reasoning_bindings), reassessment_of=args.reassessment_of,
+                    max_assessment_submissions=args.max_assessment_submissions, citation_protocol=args.citation_protocol)
     print(save_run(args.output_dir, run, evidence))
     print("Status: " + run["status"] + "; live model called: " + str(model.config["live"]))
 

@@ -1,0 +1,47 @@
+{
+  "schema_version": 2,
+  "framework_resolution": {
+    "A": {"cadence_hours": 2, "samples_per_day": 12, "source": "original_gim", "interpolation": "forbidden"},
+    "B": {"cadence_hours": 1, "samples_per_day": 24, "source": "historical_tec", "interpolation": "permitted_only_in_bc"},
+    "C": {"cadence_hours": 1, "samples_per_day": 24, "source": "historical_tec", "interpolation": "permitted_only_in_bc"},
+    "D": {"cadence_hours": 2, "samples_per_day": 12, "source": "original_gim", "interpolation": "forbidden"},
+    "window_alignment_policy": "within_requested_interval"
+  },
+  "case_id": "tohoku_2011",
+  "title": "Tohoku 2011 Japan",
+  "review_status": "proposed_requires_researcher_review",
+  "event": {
+    "event_id": "usc0001xgp",
+    "catalog": "USGS",
+    "source_reference": "https://earthquake.usgs.gov/earthquakes/eventpage/usc0001xgp",
+    "time_utc": "2011-03-11T05:46:24Z",
+    "magnitude": 9.1,
+    "magnitude_type": "Mw",
+    "latitude": 38.297,
+    "longitude": 142.373,
+    "parameter_status": "researcher_supplied_initial_parameters; source review pending"
+  },
+  "analysis_region": {"bounds": null, "review_status": "unreviewed", "description": "Japan region boundaries and catalog filters require explicit researcher selection"},
+  "tec_inputs": {"format": "legacy_native_npz", "references": [], "point": {"latitude": 38.297, "longitude": 142.373}, "interpolation": "forbidden"},
+  "temporal": {"start_utc": "2011-02-09T00:00:00Z", "end_utc": "2011-03-10T23:00:00Z", "review_status": "researcher_confirmed_framework_a_settings_2026_11_22"},
+  "rolling_reference": {"days": 15, "min_samples": 15},
+  "anomaly_detection": {"k": 1.5},
+  "historical": {
+    "threshold_multiplier": 1.5,
+    "reference_period": {"start_date": "1999-01-01", "end_date": "2010-12-31"},
+    "strategy": "pre_event_only",
+    "tec_reference": {"identity": "Japan19990101_20101231/tec38.3_142.37.npy", "sha256": "1282d546dc65b4fecefd1f81e467d98ea99a0bf155fe58d76bf886f143ff8c58", "size_bytes": 841664, "point": {"latitude": 38.3, "longitude": 142.37}, "start_utc": "1999-01-01T00:00:00Z", "end_utc": "2010-12-31T23:00:00Z", "status": "researcher_confirmed_published_framework_b_source", "upstream_interpolation": "unknown"},
+    "catalog_reference": {"identity": "Japan19990101_20101231/eqlist.npy", "format": "legacy_eqlist_npy", "sha256": "ec2832e4791ab80ab5510cd6751471e75d20f6a68167057e8e06d6528d7c7804", "size_bytes": 41168, "status": "researcher_confirmed_published_framework_b_source", "columns": ["year", "month", "day", "hour", "minute", "second", "longitude", "latitude", "depth_km", "magnitude"], "time_convention": "UTC", "column_definition_reference": {"identity": "USGS_EQlist.py", "sha256": "dc4f3c681054ed9182516bed831cfb17d7c94da6da6c4abe3c206fee9424307d"}},
+    "catalog_filters": {"minimum_magnitude": 6.0, "daily_representative": "maximum_magnitude_per_utc_day", "region": "researcher_confirmed_saved_Japan_catalog_as_supplied; no geographic refiltering; original query bounds not recovered"},
+    "observation_days": 30,
+    "critical_z": 1.96,
+    "n_clusters": 2,
+    "n_init": 10,
+    "random_state": 42,
+    "review_status": "researcher_confirmed_original_sources_and_statistical_settings_2026_11_22"
+  },
+  "candidate_windows": {"policy": "anchor_based_daily_expansion_v1", "selected_cluster_ids": [], "review_status": "review_only", "published_reference": {"start_utc": "2011-03-01T00:00:00Z", "end_utc": "2011-03-10T23:00:00Z", "inclusive_hours": 240}, "published_findings": {"source_reference": "https://doi.org/10.1109/JSTARS.2026.3709918", "conclusions": ["Positive centroid Day -3; published positive spatial-analysis window March 1-10, 2011.", "Negative centroid Day -17 (February 22); its observed anomaly had opposite polarity and did not yield a spatially consistent window.", "Published results are reference evidence, not approval or execution of this project's Framework D."]}},
+  "space_weather": {"references": [], "indices": ["kp", "dst", "f107"]},
+  "spatial": {"threshold_multiplier": 1.5, "grid_orientation": "canonical", "grid_shape": [71, 73], "ratio_denominator": "full_target_observations", "windows": [], "execution": "researcher_controlled"},
+  "epz": {"methodology": null, "review_status": "unreviewed", "radius_km": null, "method_reference": null, "limitations": ["Extrapolating magnitude-based EPZ relations to Mw9.1 is not physically validated", "No Afghanistan radius or mask is inherited", "Distances and candidate regional summaries do not establish EPZ membership"]}
+}

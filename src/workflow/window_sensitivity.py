@@ -26,6 +26,26 @@ SNAPSHOT_FIELDS = {"positive", "negative", "target_finite", "reference_finite_co
                    "positive_finite", "negative_finite", "epochs", "latitudes", "longitudes"}
 
 
+def snapshot_cadence(a):
+    value = a.get("cadence_hours", np.array([1], dtype=np.int64))
+    if value.shape != (1,) or value.dtype.kind not in "iu" or int(value[0]) not in (1, 2):
+        raise ValueError("Snapshot cadence must explicitly be one or two hours")
+    return int(value[0])
+
+
+def native_units(value):
+    names = {"ratio_denominator_hours": "ratio_denominator_observations", "grid_hours": "grid_observations",
+             "additional_utc_hours": "additional_native_epochs_utc", "additional_hourly": "additional_observations",
+             "unique_anomalous_utc_hours": "unique_anomalous_native_epochs",
+             "additional_hour_share_of_extended": "additional_observation_share_of_extended"}
+    if isinstance(value, dict):
+        return {names.get(k, k.replace("_grid_hours", "_grid_observations").replace("_per_grid_hour", "_per_grid_observation")): native_units(v)
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [native_units(v) for v in value]
+    return value
+
+
 def bounds(value):
     """Validate explicit, inclusive, hour-aligned UTC bounds."""
     if not isinstance(value, dict) or not {"start_utc", "end_utc"} <= set(value):
@@ -51,7 +71,7 @@ def utc_string(epoch):
     return datetime.fromtimestamp(int(epoch), timezone.utc).strftime("%Y-%m-%dT%H:00:00Z")
 
 
-def make_hourly_snapshot(hourly, timestamps, latitudes, longitudes):
+def make_hourly_snapshot(hourly, timestamps, latitudes, longitudes, *, cadence_hours=1):
     """Freeze the shared detector's observations; no inference from count maps."""
     result = {key: np.asarray(getattr(hourly, key)).astype(np.uint8) for key in
               ("target_finite", "reference_finite_counts", "positive_finite", "negative_finite")}
@@ -61,12 +81,14 @@ def make_hourly_snapshot(hourly, timestamps, latitudes, longitudes):
     result.update(epochs=np.array([int(t.replace(tzinfo=timezone.utc).timestamp()) if t.tzinfo is None
                                   else int(t.timestamp()) for t in timestamps], dtype=np.int64),
                   latitudes=np.asarray(latitudes, dtype=float), longitudes=np.asarray(longitudes, dtype=float))
+    if cadence_hours != 1:
+        result["cadence_hours"] = np.array([cadence_hours], dtype=np.int64)
     validate_snapshot(result)
     return result
 
 
 def validate_snapshot(a):
-    if set(a) != SNAPSHOT_FIELDS:
+    if set(a) not in (SNAPSHOT_FIELDS, SNAPSHOT_FIELDS | {"cadence_hours"}):
         raise ValueError("Unsupported hourly snapshot fields")
     lat, lon, epochs = (a[k] for k in ("latitudes", "longitudes", "epochs"))
     if (lat.ndim != 1 or lon.ndim != 1 or not 1 <= len(lat) <= 71 or not 1 <= len(lon) <= 73
@@ -74,8 +96,9 @@ def validate_snapshot(a):
             or not np.all(np.diff(lat) > 0) or not np.all(np.diff(lon) > 0)
             or np.any(abs(lat) > 90) or np.any(abs(lon) > 180)):
         raise ValueError("Canonical ascending physical coordinates are required")
+    cadence = snapshot_cadence(a)
     if (epochs.ndim != 1 or epochs.dtype.kind not in "iu" or not 1 <= len(epochs) <= 744
-            or np.any(epochs % 3600) or not np.all(np.diff(epochs) == 3600)):
+            or np.any(epochs % (3600 * cadence)) or not np.all(np.diff(epochs) == 3600 * cadence)):
         raise ValueError("Continuous UTC hours are required")
     shape = (len(epochs), len(lat) * len(lon))
     for key in SNAPSHOT_FIELDS - {"epochs", "latitudes", "longitudes"}:
@@ -96,8 +119,8 @@ def load_hourly_snapshot(raw):
     """Bounded numeric NPZ reader for a host-pinned saved snapshot."""
     with ZipFile(BytesIO(raw)) as z:
         entries = z.infolist()
-        if ({e.filename for e in entries} != {k + ".npy" for k in SNAPSHOT_FIELDS}
-                or len(entries) != len(SNAPSHOT_FIELDS) or sum(e.file_size for e in entries) > 64 * 1024 * 1024):
+        if ({e.filename for e in entries} not in ({k + ".npy" for k in SNAPSHOT_FIELDS}, {k + ".npy" for k in SNAPSHOT_FIELDS | {"cadence_hours"}})
+                or len(entries) not in (len(SNAPSHOT_FIELDS), len(SNAPSHOT_FIELDS)+1) or sum(e.file_size for e in entries) > 64 * 1024 * 1024):
             raise ValueError("Unsupported hourly archive")
         for e in entries:
             with z.open(e) as stream:
@@ -123,9 +146,14 @@ def masks(a, baseline, extended):
         raise ValueError("Windows must be nested")
     if base == ext:
         raise ValueError("The extended window must add hours")
-    if [int(a["epochs"][0]), int(a["epochs"][-1])] != [utc_epoch(ext["start_utc"]), utc_epoch(ext["end_utc"])]:
+    step = snapshot_cadence(a) * 3600
+    first, last = utc_epoch(ext["start_utc"]), utc_epoch(ext["end_utc"])
+    expected = np.arange(((first+step-1)//step)*step, last+1, step, dtype=np.int64)
+    if not np.array_equal(a["epochs"], expected):
         raise ValueError("Hourly evidence must cover exactly the extended window")
     b = (a["epochs"] >= utc_epoch(base["start_utc"])) & (a["epochs"] <= utc_epoch(base["end_utc"]))
+    if not b.any():
+        raise ValueError("Baseline contains no native observations")
     return {"baseline": b, "extended": np.ones(len(b), dtype=bool), "additional": ~b}
 
 
@@ -138,7 +166,7 @@ def nearest_cell(a, latitude, longitude):
     return i, j, i * len(a["longitudes"]) + j
 
 
-def segment_summary(a, mask, index=None):
+def segment_summary(a, mask, index=None, *, legacy_units=False):
     hours = int(mask.sum())
     select = slice(None) if index is None else slice(index, index + 1)
     data = {key: x[mask, select] for key, x in a.items() if x.ndim == 2}
@@ -151,8 +179,8 @@ def segment_summary(a, mask, index=None):
         counts = (data[p] == 1).sum(axis=0)
         summary[p] = dict(anomaly_grid_hours=int(counts.sum()), unique_anomalous_utc_hours=int(np.any(data[p] == 1, axis=1).sum()),
                           evaluated_grid_hours=int((data[p] >= 0).sum()), finite_detector_grid_hours=int(data[p + "_finite"].sum()),
-                          mean_occurrence_ratio_percent=float(np.mean(counts / hours * 100.0)))
-    return summary
+                          mean_occurrence_ratio_percent=None if hours == 0 else float(np.mean(counts / hours * 100.0)))
+    return native_units(summary) if snapshot_cadence(a) != 1 and not legacy_units else summary
 
 
 def cell_summary(a, window_masks, latitude, longitude):
@@ -167,8 +195,10 @@ def hourly_rows(a, baseline, extended, start_utc, end_utc, latitude=None, longit
     interval = bounds(dict(start_utc=start_utc, end_utc=end_utc))
     if interval["inclusive_hours"] > 24:
         raise ValueError("Inspect at most 24 UTC hours per call")
+    if interval["start_utc"] < bounds(extended)["start_utc"] or interval["end_utc"] > bounds(extended)["end_utc"]:
+        raise ValueError("Inspect only additional UTC hours within coverage")
     wanted = (a["epochs"] >= utc_epoch(interval["start_utc"])) & (a["epochs"] <= utc_epoch(interval["end_utc"]))
-    if int(wanted.sum()) != interval["inclusive_hours"] or np.any(wanted & ~window_masks["additional"]):
+    if np.any(wanted & ~window_masks["additional"]):
         raise ValueError("Inspect only additional UTC hours")
     index = None if latitude is None else nearest_cell(a, latitude, longitude)[2]
     rows = []
@@ -184,22 +214,23 @@ def hourly_rows(a, baseline, extended, start_utc, end_utc, latitude=None, longit
     return rows
 
 
-def build_window_diagnostic(a, baseline, extended, *, case_id, selected_cells=()):
+def build_window_diagnostic(a, baseline, extended, *, case_id, selected_cells=(), parameters=None):
     validate_snapshot(a)
     base, ext = bounds(baseline), bounds(extended)
     window_masks = masks(a, base, ext)
-    segments = {key: segment_summary(a, m) for key, m in window_masks.items()}
+    segments = {key: segment_summary(a, m, legacy_units=True) for key, m in window_masks.items()}
     additional = [utc_string(e) for e in a["epochs"][window_masks["additional"]]]
     spatial, auto_cells = {}, list(selected_cells)
     for p in ("positive", "negative"):
         counts = {key: (a[p][m] == 1).sum(axis=0) for key, m in window_masks.items()}
-        delta = counts["extended"] / ext["inclusive_hours"] * 100.0 - counts["baseline"] / base["inclusive_hours"] * 100.0
+        delta = counts["extended"] / int(window_masks["extended"].sum()) * 100.0 - counts["baseline"] / int(window_masks["baseline"].sum()) * 100.0
         peaks = {}
         for key in ("baseline", "extended", "additional"):
             points = np.flatnonzero(counts[key] == counts[key].max())
             coords = [dict(latitude=float(a["latitudes"][i // len(a["longitudes"])]),
                            longitude=float(a["longitudes"][i % len(a["longitudes"])])) for i in points[:8]]
-            peaks[key] = dict(maximum_count=int(counts[key].max()), maximum_ratio_percent=float(counts[key].max() / int(window_masks[key].sum()) * 100.0),
+            denominator = int(window_masks[key].sum())
+            peaks[key] = dict(maximum_count=int(counts[key].max()), maximum_ratio_percent=None if denominator == 0 else float(counts[key].max() / denominator * 100.0),
                               tied_peak_cells=len(points), first_peak_coordinates=coords)
             if key != "additional" and counts[key].max() > 0:
                 auto_cells.extend(coords[:2])
@@ -212,27 +243,43 @@ def build_window_diagnostic(a, baseline, extended, *, case_id, selected_cells=()
         if index not in seen and len(cells) < 12:
             cells.append(cell_summary(a, window_masks, point["latitude"], point["longitude"]))
             seen.add(index)
-    added_share = len(additional) / ext["inclusive_hours"]
+    added_share = len(additional) / len(a["epochs"])
     contribution = dict(additional_hour_share_of_extended=added_share)
     for p in ("positive", "negative"):
         b, e, x = (segments[key][p]["anomaly_grid_hours"] for key in ("baseline", "extended", "additional"))
         rate_b = b / segments["baseline"]["grid_hours"]
-        rate_x = x / segments["additional"]["grid_hours"]
+        rate_x = None if not segments["additional"]["grid_hours"] else x / segments["additional"]["grid_hours"]
         contribution[p] = dict(additional_anomaly_share_of_extended=None if e == 0 else x / e,
                                baseline_anomaly_rate_per_grid_hour=rate_b, additional_anomaly_rate_per_grid_hour=rate_x,
-                               lower_additional_anomaly_rate_than_baseline=rate_x < rate_b)
+                               lower_additional_anomaly_rate_than_baseline=rate_x is not None and rate_x < rate_b)
     hourly = []
     for h in np.flatnonzero(window_masks["additional"]):
         m = np.arange(len(a["epochs"])) == h
         hourly.append(dict(timestamp_utc=utc_string(a["epochs"][h]), **segment_summary(a, m)))
-    return dict(record_type="window_sensitivity_diagnostic", schema_version=1, case_id=case_id,
-                parameters=dict(PARAMETERS), baseline=base, extended=ext, additional_utc_hours=additional,
+    result = dict(record_type="window_sensitivity_diagnostic", schema_version=1, case_id=case_id,
+                parameters=dict(PARAMETERS if parameters is None else parameters), baseline=base, extended=ext, additional_utc_hours=additional,
                 grid=dict(latitude_order="ascending", longitude_order="ascending", shape=[len(a["latitudes"]), len(a["longitudes"])],
                           count_unit="grid-hour occurrences", ratio_unit="percent of full target hours"),
                 segments=segments, contribution=contribution, spatial_distribution=spatial, relevant_cells=cells,
                 additional_hourly=hourly, selected_cells=list(selected_cells), limitations=list(LIMITATIONS),
                 framework_d_execution="not_performed", diagnostic_computation="shared detector hourly diagnostics only",
                 human_approval_required=True, execution_eligible=False)
+    cadence = snapshot_cadence(a)
+    if cadence != 1:
+        result = native_units(result)
+        result["schema_version"] = 2
+        result["parameters"]["samples_per_day"] = 24 // cadence
+        result["temporal_resolution"] = dict(cadence_hours=cadence, source="saved_native_detector_observations",
+                                              temporal_interpolation="none")
+        from src.data.gim_cadence import align_native_window
+        result["native_alignment"] = {key:align_native_window(
+            datetime.fromisoformat(w["start_utc"].removesuffix("Z")), datetime.fromisoformat(w["end_utc"].removesuffix("Z")),
+            cadence, policy="within_requested_interval") for key,w in (("baseline",base),("extended",ext))}
+        result["grid"].update(count_unit="grid-observation occurrences", ratio_unit="percent of full target observations")
+        result["limitations"] = [s.replace("Grid-hour", "Grid-observation").replace("target UTC hours", "target native observations")
+                                  .replace("anomalous UTC hours", "anomalous native epochs") for s in LIMITATIONS]
+        result["diagnostic_computation"] = "summaries of saved native detector observations only"
+    return result
 
 
 def compare_saved_counts(a, baseline, extended, saved_arrays):

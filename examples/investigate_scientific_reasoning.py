@@ -179,6 +179,7 @@ def main(argv=None):
     weather.add_argument("--input", type=Path, required=True)
     weather.add_argument("--toolkit-module", type=Path, required=True)
     weather.add_argument("--source-format", choices=("csv", "omni_response"), default="csv")
+    weather.add_argument("--source-variables", nargs="+", help="Complete saved-response parameter order, including columns preceding Kp/Dst/F10.7")
     weather.add_argument("--case-id", required=True)
     weather.add_argument("--start-utc", required=True)
     weather.add_argument("--end-utc", required=True)
@@ -195,7 +196,8 @@ def main(argv=None):
         if args.output.exists():
             raise FileExistsError("Space-weather output must be fresh")
         report = prepare_space_weather_report(args.input, args.toolkit_module,
-                    dict(start_utc=args.start_utc, end_utc=args.end_utc), case_id=args.case_id, source_format=args.source_format)
+                    dict(start_utc=args.start_utc, end_utc=args.end_utc), case_id=args.case_id, source_format=args.source_format,
+                    source_variables=args.source_variables)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         pin = write_json(args.output, report)
         print(compact(dict(artifact=args.output.name, **pin)))

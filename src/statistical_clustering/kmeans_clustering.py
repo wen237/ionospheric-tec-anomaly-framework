@@ -24,6 +24,7 @@ def apply_kmeans_clustering(
     standardized_features: np.ndarray,
     n_clusters: int = 2,
     random_state: int = 42,
+    n_init: int | None = None,
 ) -> KMeansClusteringResult:
     """Cluster standardized features using the legacy K-Means settings.
 
@@ -68,9 +69,14 @@ def apply_kmeans_clustering(
             "to calculate the silhouette score."
         )
 
+    if n_init is not None and (type(n_init) is not int or n_init < 1):
+        raise ValueError("n_init must be a positive integer or None (runtime default).")
+    # An omitted setting retains the accepted behavior of existing cases.
+    options = {} if n_init is None else {"n_init": n_init}
     model = KMeans(
         n_clusters=n_clusters,
         random_state=random_state,
+        **options,
     )
 
     labels = model.fit_predict(X)
