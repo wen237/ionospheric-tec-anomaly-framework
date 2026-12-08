@@ -26,6 +26,109 @@ The guide is intentionally workflow-first. The safe synthetic example is not rea
 
 `ready_for_human_review` 表示 **技術性 Evidence Validation 通過**，**不等於**地震因果關係已驗證、前兆已科學接受或新實驗已獲授權。
 
+### 0.1 AI Agent 不等於 LLM，也不等於所有 Python 程式
+
+本專案中的 **Scientific AI Agent** 是 **LLM + Python Agent Controller + 可呼叫的 EvidenceTools + 驗證／狀態管理** 共同組成的軟體系統；它並非「人和 LLM 以外所有程式的總稱」。Scientific Frameworks A+B+C+D 是研究方法及其實作，與 Agent 協作，但現有 Agent **沒有**執行這些 Framework 的自主工具權限。研究者是整個科學工作流程的目標設定者、審核者與科學決策者。
+
+這份區分可用一個具體例子理解：LLM 產生 `get_historical_context` 的工具呼叫，Python Controller 核對請求後呼叫 `EvidenceTools.call()`；EvidenceTools 讀取事先計算並保存的 Z-Test／K-Means 摘要，傳回原始證據與來源資訊。**這次工具呼叫不會重新執行 Z-Test 或 K-Means。** LLM 再依據查詢結果決定是否需要下一項證據。
+
+| 角色 | 目前程式／功能 | 誰負責什麼 |
+| --- | --- | --- |
+| Human Researcher | 研究者與獨立人工執行流程 | 提供研究問題、審核資料與研究參數、核准時間窗口、另行執行 D、評估科學結論 |
+| LLM | GPT-6 Astra（已驗證的 Live Backend） | 在允許範圍內決定下一個唯讀 Tool、其參數，整合證據並撰寫 Draft；**不直接執行 Python** |
+| Agent Controller / Orchestrator | `src/agent/scientific_review_agent.py`、`src/agent/reviewable_assessment.py` | 管理模型請求、工具循環、階段、次數限制、Draft 保存、失敗與最終狀態 |
+| Scientific Evidence Tools | `src/agent/scientific_evidence_tools.py` | 按工具介面檢索**已保存且經綁定**的科學輸出，返回可追溯證據；不重算 A/B/C/D |
+| Fact Registry / Python Validator | `src/agent/fact_registry.py`、`src/agent/scientific_semantics.py` 等 | 確定性檢查引用、數值、資料來源、極性、群集、單位、窗口與科學角色；不判斷因果機制真偽 |
+| Scientific Frameworks | `src/temporal_anomaly/`、`src/statistical_clustering/`、`src/spatial_verification/` | 在**另外授權的研究工作流程**中執行時序、統計、分群和空間科學計算 |
+
+同樣是 Python，可能負責三種不同任務：**Scientific Computation**（例如執行 K-Means）、**Agent Orchestration**（根據模型選擇轉交工具與管理回合），以及 **Deterministic Validation**（核對 Fact IDs 與數值）。程式語言相同，不代表它們具有相同的角色或自主性。
+
+### 0.2 目前真正的 Tool-Calling Agent Loop
+
+```text
+Human researcher: research question + reviewed data/authority boundary
+    |
+    v
+Python Agent Controller -> LLM: question + permitted tool schemas + context
+    |                                     |
+    |                  LLM selects a tool and arguments
+    |<------------------------------------|
+    v
+Python validates the call -> EvidenceTools.call(tool, arguments)
+    |
+    v
+Read a validated, saved scientific evidence view + source / Fact ID
+    |
+    v
+Python sends tool result back to LLM
+    |
+    +---- LLM may select another permitted evidence tool (bounded loop)
+    |
+    v
+LLM submits Assessment Draft
+    |
+    v
+Python saves original Draft BEFORE deterministic validation
+    |
+    +---- factual/structural engineering issues: bounded revision if permitted
+    |
+    v
+ready_for_human_review (only when technically validated)
+    |
+    v
+Human researcher independently judges interpretation and next experiments
+```
+
+**自主性存在於每次循環中的工具選擇、查詢參數及證據整合**；Python 負責實際執行工具、強制權限與保存結果。模型不能靠文字要求繞過 Controller 的工具限制，也沒有模型控制的 Framework D 執行工具。
+
+在 `reviewable_assessment.py` 中，`model.respond(...)` 取得 LLM 的工具要求，`evidence.call(...)` 執行被允許的唯讀查詢；進入 Draft 階段後 Controller 不再提供 Evidence Retrieval Tools。Draft 通過硬性驗證後由 Python Finalize，狀態轉為 `ready_for_human_review`，**不是** `scientific_approval=true`。
+
+### 0.3 Scientific Workflow 與 Agent Loop 是不同層次
+
+**Pre-Spatial 與 Post-Spatial 是兩次可以彼此獨立的 Agent Evaluation**，而非同一段 LLM 對話的前後半段。兩者在整體研究流程中藉由已保存的 Evidence、來源 Hash、Selection Record 與研究者決策互相銜接。
+
+```text
+[Researcher-approved data and scientific settings]
+                       |
+[Framework A + B + C executed / evidence saved]
+                       |
+            Pre-Spatial Agent Loop
+             (read-only tools + LLM)
+                       |
+           [Human Review / window decision]
+                       |
+    [Researcher separately authorizes and runs D]
+                       |
+     [D results validated and stored as evidence]
+                       |
+            Post-Spatial Agent Loop
+        (A+B+C+D, EPZ/weather as available)
+                       |
+             [Human Scientific Review]
+```
+
+- **Pre-Spatial Agent**：分析已保存的 A、B+C、候選窗口與可用天氣資料；可建議後續空間驗證，但不能決定已核准窗口或自行執行 D。
+- **Human Handoff**：研究者查看建議、保留或修改窗口，並**另行**決定是否進行 Framework D。
+- **Post-Spatial Agent**：在 D 已經執行與保存後，綜合 A+B+C+D、EPZ 與太空天氣（實際可用哪些 Tools 取決於綁定與模式），產生可供人工審查的 Assessment。
+- **Human Scientific Review**：獨立判斷證據是否符合發表方法的科學接受準則；技術驗證通過不等於確認地震前兆、物理歸因或預測能力。
+
+這個架構稱為 **Bounded, Evidence-Driven, Human-Governed Scientific AI Agent** 更貼近現況。**2026-12-08 的驗證是單次新 Post-Spatial Live Agent Run 的 Evidence-to-Assessment 成功，不是原始 GIM 到結論的全自動研究流程，也不是 Pre→D→Post 全部在單次 LLM 執行中完成。**
+
+### 0.4 Agent 的自主能力、Tools、Frameworks 與 Skills
+
+| 行為 | 現在誰可以做 |
+| --- | --- |
+| LLM 自主選擇已授權唯讀工具與查詢參數 | **可以**；Python 強制驗證範圍與次數 |
+| 根據前一個結果選擇下一個證據工具 | **可以**，在有界 Tool Loop 內 |
+| 整合 Framework 證據、提出解釋與後續實驗建議 | **可以**，但只是未經科學驗證的建議 |
+| 自動修改科學參數、重新執行 A+B+C+D | **不可以**；需要另外核准的工作流程 |
+| 自動批准窗口、實驗或地震因果結論 | **不可以**；研究者負責 |
+| 依標準化 Skill 定義動態載入完整 TEC SOP | **目前未實作為 Agent Skill 系統**；指南與工作流程文件不是可調用的 Skill |
+
+**Framework** 是科學演算法／計算模組，例如 Z-Test；**Tool** 是 Agent 可呼叫的操作，例如 `get_historical_context()`（目前是讀取保存結果）；**Skill** 通常是一組可重複使用的任務指示、步驟和相關資源，並非成為 Agent 的必要條件；**Workflow** 則是 Pre → Human → D → Post → Human 的整體研究流程。這些名稱不能互換。
+
+目前 MVP 的研究問題是：**在可信來源、可追溯證據與確定性檢查下，LLM 能否自主檢索與整合已執行的科學結果，提出可供研究者判斷的 Assessment？** 它不是能自行發起和完成全套科學實驗的 Autonomous Scientist。
+
 ### 兩種主要研究模式
 
 1. **Pre-Spatial**：查看 Framework A、B+C、候選窗口與可用太空天氣資料，提出供研究者審查的窗口或後續分析建議；不能自行執行 D。
