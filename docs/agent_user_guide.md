@@ -239,7 +239,7 @@ Pre-Spatial 的 `--mode` 改為 `pre_spatial`，並使用相對應的真實 Pre-
 
 ## 8. 如何解讀輸出與 Human Review
 
-``ready_for_human_review`` **只代表工程層面可送交人工科學審查**。請將模型所說的「observed facts」和「scientific interpretations」分開閱讀。
+`ready_for_human_review` **只代表工程層面可送交人工科學審查**。請將模型所說的「observed facts」和「scientific interpretations」分開閱讀。
 
 | 輸出 | 應查看什麼 |
 | --- | --- |
@@ -251,7 +251,7 @@ Pre-Spatial 的 `--mode` 改為 `pre_spatial`，並使用相對應的真實 Pre-
 | `draft_state.json` | 已查詢的 Evidence、Fact Catalogs、Draft 進度與狀態 |
 | `run_record.json` | 模型、限制、結果、來源身分、Finalization 與 STOP 原因 |
 | `adapter_error.json` | 可能的 SDK/模型適配層錯誤；不存在不一定代表有錯 |
-| `*.process_outcome.json` | **僅特定受控 Launcher 會有**，可獨立確認完整 Live Worklow 是否通過 |
+| `*.process_outcome.json` | **僅特定受控 Launcher 會有**，可獨立確認完整 Live Workflow 是否通過 |
 
 安全的 PowerShell 讀檔方式（請改成你自己**已存在**的 Run Directory）：
 
