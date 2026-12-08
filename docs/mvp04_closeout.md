@@ -142,3 +142,7 @@ necessary even when deterministic evidence checks pass. Authentication/transport
 model compliance can still fail. Isolation and trusted authorization have documented
 limits. Independent controls, prospective validation, attribution and thesis synthesis
 are deferred research decisions, not new automatic experiments or feature commitments.
+
+## Post-closeout verification update — 2026-12-08
+
+After PR #7 was merged into main, the researcher independently executed one fresh, uninterrupted Tohoku 2011 Post-Spatial Astra High evaluation. Eight model-selected evidence tool retrievals and a ninth-request Assessment Draft completed within a single new Live Run. The original Draft was preserved and passed both technical validation layers without revision, reaching `ready_for_human_review`; an independent process outcome recorded `uninterrupted_workflow_verified=true`, zero automatic retries, no framework re-execution, and `scientific_approval=false`. It did not use the previous saved-evidence recovery. This adds a successful one-case live integration observation; it does not supersede the separate historical timeout/recovery accounts, prove scientific causality, or estimate repeated-run reliability. See [public verification summary](live_verification_20261208.md) and [beginner user guide](agent_user_guide.md). Original raw traces, model drafts, and evidence remain local to the researcher.
