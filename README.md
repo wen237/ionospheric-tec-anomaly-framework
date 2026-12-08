@@ -91,6 +91,12 @@ Further research questions include independent controls, attribution, acceptance
 application, prospective validation and generalization; these are deferred, not
 implemented capabilities or proposed automatic experiments.
 
+New users: follow the [step-by-step Scientific AI Agent User Guide](docs/agent_user_guide.md),
+starting with installation and the synthetic offline example before using original
+scientific inputs. The [2026-12-08 uninterrupted live verification](docs/live_verification_20261208.md)
+records one successful fresh Tohoku evidence-to-assessment run; it did not grant
+scientific approval or establish model reliability across repeated runs.
+
 See [MVP-04 closeout](docs/mvp04_closeout.md) for the current architecture,
 verification record, publication exclusions and merge/tag review sequence.
 [Agent handoff](docs/agent_handoff.md) and linked dated reports retain the technical
