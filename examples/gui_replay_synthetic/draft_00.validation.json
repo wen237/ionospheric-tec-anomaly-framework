@@ -1,0 +1,10 @@
+{
+  "draft": 0,
+  "decision": "synthetic_demo_not_validated",
+  "validated": false,
+  "validation_issues": [
+    {
+      "code": "synthetic_fixture_only"
+    }
+  ]
+}

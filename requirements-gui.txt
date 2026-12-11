@@ -1,0 +1,2 @@
+# Optional local, read-only GUI. Not required for agent/offline scientific tests.
+streamlit>=1.45,<3

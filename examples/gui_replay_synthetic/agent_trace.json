@@ -1,0 +1,70 @@
+[
+  {
+    "turn": 1,
+    "phase": "evidence_collection",
+    "offered_tools": [
+      "get_temporal_summary",
+      "get_historical_context",
+      "submit_assessment_draft"
+    ],
+    "calls": [
+      {
+        "name": "get_temporal_summary",
+        "call_id": "demo-call-01",
+        "arguments": "{}"
+      }
+    ],
+    "result": {
+      "ok": true,
+      "data": {
+        "note": "SYNTHETIC DEMO ONLY",
+        "counts": {
+          "positive": 2,
+          "negative": 1
+        },
+        "analysis": {
+          "start_utc": "2020-01-01T00:00:00Z",
+          "end_utc": "2020-01-01T04:00:00Z"
+        }
+      },
+      "sources": []
+    }
+  },
+  {
+    "turn": 2,
+    "phase": "evidence_collection",
+    "offered_tools": [
+      "get_historical_context",
+      "submit_assessment_draft"
+    ],
+    "calls": [
+      {
+        "name": "get_historical_context",
+        "call_id": "demo-call-02",
+        "arguments": "{}"
+      }
+    ],
+    "result": {
+      "ok": true,
+      "data": {
+        "note": "SYNTHETIC DEMO ONLY",
+        "historical_summary": "Synthetic illustrative values; not a real Z-Test or K-Means result"
+      },
+      "sources": []
+    }
+  },
+  {
+    "turn": 3,
+    "phase": "assessment_draft",
+    "offered_tools": [
+      "submit_assessment_draft"
+    ],
+    "calls": [
+      {
+        "name": "submit_assessment_draft",
+        "call_id": "demo-call-03",
+        "arguments": "{\"comment\": \"SYNTHETIC demonstration; never a real Assessment\"}"
+      }
+    ]
+  }
+]
