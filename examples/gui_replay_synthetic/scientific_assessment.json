@@ -1,0 +1,22 @@
+{
+  "status": "demo_synthetic_only",
+  "scientific_approval": false,
+  "execution_eligible": false,
+  "assessment": {
+    "recommendation": {
+      "action": "request_external_evidence",
+      "rationale": "Synthetic example; verify real evidence in a separate authorized run."
+    },
+    "scientific_inferences": [
+      {
+        "text": "This text demonstrates the Assessment panel only.",
+        "evidence": []
+      }
+    ],
+    "limitations": [
+      {
+        "text": "All example data and tool calls are synthetic."
+      }
+    ]
+  }
+}

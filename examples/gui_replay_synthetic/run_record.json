@@ -1,0 +1,30 @@
+{
+  "status": "demo_synthetic_only",
+  "stop_reason": "synthetic_fixture",
+  "scientific_approval": false,
+  "execution_eligible": false,
+  "evidence_nature": "synthetic_demo",
+  "model": {
+    "live": false,
+    "model": "FakeModel scripted demonstration",
+    "provider": "none"
+  },
+  "model_requests": 3,
+  "assessment": {
+    "recommendation": {
+      "action": "request_external_evidence",
+      "rationale": "This is a synthetic GUI sample, not a real scientific analysis."
+    },
+    "scientific_inferences": [
+      {
+        "text": "Synthetic placeholder: the GUI is working, but no scientific inference was made.",
+        "evidence": []
+      }
+    ],
+    "limitations": [
+      {
+        "text": "No original GIM data, no executed scientific framework, no real LLM response."
+      }
+    ]
+  }
+}
