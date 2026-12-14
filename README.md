@@ -77,6 +77,43 @@ scripts and saved evidence; `--reviewable-assessment`, `--polarity-aligned` and
 `--citation-protocol fact_registry_v1` select the reviewed workflow. Live mode is
 explicit and separately researcher-controlled; no consumed launcher is reusable.
 
+## Scientific Agent Replay + Human Review GUI (MVP-UI-02)
+
+Merged into `main` through PR #9, this local Streamlit GUI presents saved Agent
+runs and captures independent human review notes. It is **read-only for source
+artifacts**, invokes **no LLM**, and cannot grant scientific approval or experiment
+authorization. No API key or research dataset is needed for the synthetic walkthrough.
+
+From a current `main` checkout, run in Windows PowerShell at the repository root:
+
+```powershell
+# Create the environment only if it does not already exist (Python 3.10+).
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-gui.txt
+.\.venv\Scripts\python.exe -m streamlit run apps/scientific_agent_replay.py --server.address 127.0.0.1
+```
+
+Open the local address printed in the terminal and select **Open built-in synthetic
+walkthrough**. Inspect **Overview**, **Tool timeline**, **Evidence views**,
+**Assessment**, and **Validation & boundaries** to explore the fabricated trace
+and its explicitly unvalidated Draft. In **Human review notes**, enter a sample
+reviewer ID and decision rationale, add evidence ratings and notes, then select
+**Prepare independent review exports** and download **JSON** and **Markdown**.
+Synthetic reviews are restricted to `training_only`; they represent no scientific finding.
+
+The review form provides five independent evidence ratings, a researcher-selected
+disposition, supporting and contradictory evidence, limitations, next steps, and
+explicit criteria/citations for the strongest disposition. Exports bind notes to
+saved-file SHA-256 digests without changing the original run. Saved v1/v2 Human
+Review JSON can also be displayed read-only. Recorded validation is displayed,
+not rerun; source fingerprints identify files, not scientific validity.
+
+To inspect a real saved run, enter its own local folder and choose **Load / refresh**.
+Keep the app on `127.0.0.1` and downloaded reviews local. See the
+[Replay GUI guide](docs/replay_gui.md) and
+[Human Review GUI guide](docs/human_review_gui.md) for inputs, review details,
+exports and limitations. Local LLM Integration is a separate future phase.
+
 ## Reproducibility and current research boundary
 
 Original GIM/TEC/catalog files, accepted window selections, saved weather exports,
