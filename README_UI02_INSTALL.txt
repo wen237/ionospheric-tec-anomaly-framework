@@ -1,7 +1,7 @@
 Scientific AI Agent Replay + Human Review GUI - MVP-UI-02
 ========================================================
 
-Use a checkout of feature/scientific-agent-replay-gui, based on main.
+Use a current checkout of main; MVP-UI-02 was merged through PR #9.
 All replay modules, Human Review V2 exports, V1 readers, tests and synthetic
 walkthrough fixtures are included. No ZIP patch or prior UI-01 install is needed.
 

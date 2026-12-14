@@ -10,10 +10,13 @@ It is suitable for reviewing the **2026-12-08 Tohoku uninterrupted Live Run** wi
 
 ## Setup on Windows (PowerShell)
 
-From the repository root after checking out the GUI PR branch:
+MVP-UI-02 is included in `main` after PR #9. From a current `main` checkout,
+run these commands at the repository root (Python 3.10+):
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-gui.txt
+# Create the environment only if it does not already exist.
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-gui.txt pytest
 .\.venv\Scripts\python.exe -B -m pytest tests/agent/test_replay_view.py -q -p no:cacheprovider
 .\.venv\Scripts\python.exe -m streamlit run apps/scientific_agent_replay.py --server.address 127.0.0.1
 ```
@@ -43,7 +46,7 @@ Replay tabs: **Overview**, **Tool timeline**, **Evidence views**, **Assessment**
 - GUI reads only a fixed list of JSON files from the researcher-entered local run folder and optional process outcome from its parent. Symlinked files are disallowed, each JSON is capped at 16 MiB, and no pickle is loaded.
 - Replay is not independent evidence verification; a compromised or incomplete input may provide misleading claims. `ready_for_human_review` should never be presented as scientific approval or proof of causality.
 - The **Human Review sidecar** is included in MVP-UI-02 without altering immutable source records. A future **Live mode** would require an explicitly authorized workflow, separate API budgets, privacy, trusted-host guarantees, and its own acceptance criteria; live execution is not included.
-- A **Local LLM Backend** remains Stage 4; switching backend is not necessary for GUI replay.
+- **Local LLM Integration** is a separate future phase; GUI replay does not invoke an LLM or authorize experiments.
 
 ## First-time GUI check without data
 

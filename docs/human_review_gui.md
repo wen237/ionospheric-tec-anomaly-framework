@@ -15,7 +15,7 @@ The **LLM** previously chose read-only EvidenceTools and submitted an Assessment
 
 ## Installation on Windows 11 PowerShell
 
-From a checkout of `feature/scientific-agent-replay-gui`, run the following from the repository root. All GUI modules and synthetic fixtures are included; no separate UI-01 installation, ZIP patch, research dataset or API key is needed.
+MVP-UI-02 is included in `main` after PR #9. From a current `main` checkout, run the following from the repository root. All GUI modules and synthetic fixtures are included; no separate UI-01 installation, ZIP patch, research dataset or API key is needed.
 
 ```powershell
 # Create the environment only if it does not already exist (Python 3.10+).
@@ -25,7 +25,7 @@ python -m venv .venv
 # Test the three UI modules without starting an LLM or scientific Framework.
 .\.venv\Scripts\python.exe -B -m pytest tests/agent/test_replay_view.py tests/agent/test_human_review_sidecar.py tests/agent/test_human_review_gui.py -q -rs -p no:cacheprovider
 
-# Restart the local GUI to reload modified code.
+# Launch the local GUI.
 .\.venv\Scripts\python.exe -m streamlit run apps/scientific_agent_replay.py --server.address 127.0.0.1
 ```
 
@@ -109,4 +109,4 @@ V1 checklist booleans and combined note fields remain in their original represen
 - Source data can be internally inconsistent and still have a digest. No attempt is made to verify original GIM, historical sampling, source geophysics, or causal inference.
 - Downloaded human notes are intentionally kept out of the original run folder; they can contain sensitive reasoning and must be handled as local research outputs. Neither raw trace nor local absolute paths are included automatically in the sidecar, but **anything manually typed by the reviewer is included**.
 - GUI launch is an interactive Streamlit app. Pure Python tests cover sidecar generation, source binding, and guardrails; visual/browser behavior must be validated on the researcher's Windows computer.
-- Further UI-03 work (presentation polish, research-committee talk track, and GitHub PR) and local LLM Backend are distinct stages, not implicitly implemented here.
+- MVP-UI-02 is merged through PR #9. Further presentation work and Local LLM Integration are separate future phases; neither is implemented by this GUI.
