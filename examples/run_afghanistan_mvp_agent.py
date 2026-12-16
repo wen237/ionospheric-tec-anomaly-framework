@@ -5,6 +5,7 @@ from pathlib import Path
 
 from src.agent.scientific_evidence_tools import EvidenceTools, MODES, strict_json
 from src.agent.scientific_review_agent import FakeModel, OpenAIModel, run_agent, save_run, validate_output_dir
+from src.agent.ollama_model import OllamaModel
 
 
 QUESTIONS = dict(
@@ -16,7 +17,14 @@ QUESTIONS = dict(
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=MODES, required=True)
-    parser.add_argument("--model", help="Explicit researcher-configured OpenAI model identifier; required with --live")
+    parser.add_argument('--backend', choices=('openai','ollama','fake'), help='Explicit provider; omitted retains legacy --live OpenAI / --fake-script behavior')
+    parser.add_argument("--model", help="Explicit researcher-configured model identifier; required with --live")
+    parser.add_argument('--ollama-endpoint', help='Loopback-only native /api/chat URL')
+    parser.add_argument('--ollama-num-ctx', type=int)
+    parser.add_argument('--ollama-num-predict', type=int)
+    parser.add_argument('--ollama-timeout-seconds', type=int)
+    parser.add_argument('--ollama-model-digest', help='Declared sha256 digest, not independently verified by this CLI')
+    parser.add_argument('--ollama-runtime-version', help='Declared runtime version, not independently verified by this CLI')
     parser.add_argument('--model-profile',choices=('astra-high',),help='Explicit reviewed Astra high-reasoning/bounded-budget profile')
     parser.add_argument('--polarity-aligned',action='store_true',help='Require bound approved-window polarity and typed observational roles; retain opposite diagnostics')
     parser.add_argument('--reviewable-assessment',action='store_true',help='Preserve drafts and bounded engineering revisions; one host-finalized assessment for human review')
@@ -39,11 +47,34 @@ def main(argv=None):
     parser.add_argument("--scientific-reasoning", action="store_true", help="Enable bounded, cited follow-up experiment proposals; no computation or execution authority")
     parser.add_argument("--reasoning-bindings", type=Path, help="Host-reviewed local JSON map of window_sensitivity/space_weather artifact identities and independent SHA-256/size pins")
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--live", action="store_true", help="Explicit external API call; never used in ordinary tests")
+    group.add_argument("--live", action="store_true", help="Explicit real model execution using the selected provider; never used in ordinary tests")
     group.add_argument("--fake-script", type=Path, help="Local JSON array of scripted model call lists; NOT a genuine LLM run")
     args = parser.parse_args(argv)
+    backend = args.backend or ('openai' if args.live else 'fake')
+    if (backend == 'fake') != bool(args.fake_script):
+        parser.error('Backend requires --fake-script for fake, or --live for openai/ollama')
+    ollama_options = dict(endpoint=args.ollama_endpoint, num_ctx=args.ollama_num_ctx,
+        num_predict=args.ollama_num_predict, timeout_seconds=args.ollama_timeout_seconds,
+        model_digest=args.ollama_model_digest, runtime_version=args.ollama_runtime_version)
+    if backend != 'ollama' and any(value is not None for value in ollama_options.values()):
+        parser.error('Ollama options require --backend ollama')
     if args.live and not args.model:
         parser.error("--live requires an explicit --model")
+    local_model = None
+    if backend == 'ollama':
+        if args.model_profile:
+            parser.error('OpenAI model profiles cannot be used with Ollama')
+        if args.citation_protocol not in (None, 'fact_registry_v1'):
+            parser.error('Live Ollama requires fact_registry_v1')
+        args.citation_protocol = 'fact_registry_v1'
+        # Pure construction validates limits/endpoint before evidence I/O. No
+        # service probing, startup, model lookup/download or inference occurs.
+        options = dict(num_ctx=8192, num_predict=256, timeout_seconds=180)
+        options.update({key:value for key,value in ollama_options.items() if value is not None})
+        try:
+            local_model = OllamaModel(args.model, **options)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.model_profile and (args.model!='gpt-6-astra' or not args.polarity_aligned or args.max_assessment_submissions!=1):
         parser.error('Astra profile requires gpt-6-astra, polarity alignment and exactly one submission')
     # Binding validation precedes filesystem checks or client creation, especially in Pre mode.
@@ -70,7 +101,9 @@ def main(argv=None):
     if any(evidence.status.get(kind) != "validated_snapshot" for kind in evidence.reasoning_bindings):
         parser.error("Bound scientific reasoning evidence is unavailable or invalid; no model was called")
     validate_output_dir(args.output_dir, evidence)
-    if args.live:
+    if backend == 'ollama':
+        model = local_model
+    elif args.live:
         model = OpenAIModel(args.model,**({'profile':args.model_profile} if args.model_profile else {}))
     else:
         if args.fake_script.stat().st_size > 128 * 1024:
