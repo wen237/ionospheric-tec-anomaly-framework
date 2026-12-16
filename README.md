@@ -77,6 +77,57 @@ scripts and saved evidence; `--reviewable-assessment`, `--polarity-aligned` and
 `--citation-protocol fact_registry_v1` select the reviewed workflow. Live mode is
 explicit and separately researcher-controlled; no consumed launcher is reusable.
 
+## Local Ollama integration status (LLM-01C)
+
+The shared `examples.run_scientific_case_agent` CLI supports explicit
+`--backend ollama --live --model qwen3:14b` selection. OpenAI and FakeModel remain
+available as `--backend openai --live --model <approved-model>` and
+`--backend fake --fake-script <script.json>`. Omitting `--backend` preserves
+legacy OpenAI/FakeModel selection. There is no provider fallback or automatic
+service startup/model download. Ollama uses loopback-only native Chat, requires
+Fact Registry V1, and preserves the existing Controller and scientific validators.
+These selection fragments require the usual evidence/output arguments and
+separate researcher authorization; they are not standalone live-run instructions.
+
+One accepted bounded Pre-Spatial synthetic Agent E2E used Ollama 0.40.22,
+Qwen3 14B Q4_K_M, **40960 context / 8192 output**, 180 seconds per request,
+thinking/streaming disabled and zero automatic retries. The dedicated guarded
+pilot allows two retrievals, one revision and four requests, with an 8192-byte
+draft cap and 32768-byte history cap. It used entirely fabricated evidence and
+completed three requests: retrieval, rejected Draft 00, then validated Draft 01
+after Fact Registry numerical-binding feedback. Final status was
+`ready_for_human_review`; scientific approval and execution eligibility stayed
+false. This is one engineering success, not repeated reliability or evidence of
+scientific competence. It does not authorize another run or real-data evaluation.
+
+Ordinary Ollama CLI defaults remain **8192 context / 256 output** and cannot admit
+the full Agent schemas under the conservative byte-based admission check. Use
+explicit, separately reviewed budgets; byte admission is not tokenizer counting.
+The accepted pilot recorded a **16767-MiB whole-device peak**, compared with the
+earlier **16714-MiB estimate**. Neither is a current allocation guarantee.
+Sampling defaults were inherited, with no fixed seed. Declared adapter identity
+remains distinct from independently saved runtime/model verification.
+
+Final-source offline verification (LLM-01C-6A): **623 passed, 0 failed, 2 skipped,
+2 deselected** in 192.70 seconds, Python 3.10.6, pytest 9.1.1, with
+`OMP_NUM_THREADS=OPENBLAS_NUM_THREADS=MKL_NUM_THREADS=1`. This is the relevant
+15-module Agent selection, not an unrestricted repository-wide pass. The two
+skips lacked Windows symlink privileges. The explicitly excluded original-data
+tests in `tests/agent/test_scientific_semantics.py` were
+`test_preserved_run04_wrong_roles_are_rejected_without_rewriting_history` and
+`test_astra_fake_sdk_full_cycle_with_primary_evidence_and_typed_observation`.
+The exact selection/command is in the [replay compatibility report](docs/llm01c5_replay_compatibility.md#executed-verification);
+its earlier counts remain historical. No executable source changed afterward.
+
+See [CLI/backend integration](docs/llm01c3a_cli_integration.md),
+[original pilot preparation](docs/llm01c3b2a_synthetic_pilot_preparation.md),
+[guard and 40K readiness](docs/llm01c3b2c_windows_guard_40k_readiness.md), and
+[replay compatibility](docs/llm01c5_replay_compatibility.md). Those dated reports
+retain their then-current limits and outcomes. The LLM-01B strict-format failure,
+LLM-01C-2 native-ID failure and pre-inference Windows guard failure remain failed
+historical attempts; the later successful pilot does not replace them. Raw runs,
+runtime binaries, model weights and research inputs remain local and excluded.
+
 ## Scientific Agent Replay + Human Review GUI (MVP-UI-02)
 
 Merged into `main` through PR #9, this local Streamlit GUI presents saved Agent
@@ -112,7 +163,9 @@ To inspect a real saved run, enter its own local folder and choose **Load / refr
 Keep the app on `127.0.0.1` and downloaded reviews local. See the
 [Replay GUI guide](docs/replay_gui.md) and
 [Human Review GUI guide](docs/human_review_gui.md) for inputs, review details,
-exports and limitations. Local LLM Integration is a separate future phase.
+exports and limitations. Replay supports saved local Ollama inference and keeps
+live synthetic pilots distinct from scripted demos and scientific records; it
+never invokes a model. Synthetic evidence permits training-only annotations.
 
 ## Reproducibility and current research boundary
 

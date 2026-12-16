@@ -68,8 +68,10 @@ if run is None:
     st.stop()
 
 st.caption(f"Loaded local folder: {run.directory.name} · model: {run.model_label} · {run.live_label}")
-if run.record.get("evidence_nature") == "synthetic_demo":
+if run.synthetic_kind == "scripted_synthetic_demo":
     st.warning("SYNTHETIC WALKTHROUGH: This is invented illustrative data and scripted tool calls, not a real LLM or scientific finding.")
+elif run.synthetic_only:
+    st.warning("SYNTHETIC PILOT: Fabricated synthetic-only evidence. See the recorded inference status above. Training-only review; no scientific finding or execution authority.")
 summary, timeline, evidence, assessment_tab, audit, human = st.tabs(
     ["Overview", "Tool timeline", "Evidence views", "Assessment", "Validation & boundaries", "Human review notes"]
 )
@@ -159,12 +161,16 @@ with assessment_tab:
 
 with audit:
     st.subheader("Saved technical validation and human authority")
-    if run.validation is None:
-        st.warning("No draft_00.validation.json found; GUI cannot report Draft validation.")
+    st.write("**Final validation linkage:**", run.validation_state)
+    st.write("**Controller-selected final draft:**", run.final_draft_id if run.final_draft_id is not None else "unknown / none")
+    for draft in run.validations:
+        verdict = "validated" if draft["record"]["validated"] else "rejected"
+        st.write(f"Draft {draft['draft']:02d}: {verdict}")
+        st.json(draft["record"]["validation_issues"])
+    if run.final_draft_id is None:
+        st.warning("Final Draft validation is unknown or unlinked; individual saved verdicts do not establish final success.")
     else:
-        st.write("**Draft decision:**", run.validation.get("decision", "unknown"))
-        st.write("**Validated (recorded):**", run.validation.get("validated", "unknown"))
-        st.json(run.validation.get("validation_issues", []))
+        st.write("**Final validated (recorded):**", run.validation["validated"])
     st.write("**Scientific approval (recorded):**", run.record.get("scientific_approval", run.assessment.get("scientific_approval", "unknown")))
     st.write("**Execution eligibility (recorded):**", run.record.get("execution_eligible", run.assessment.get("execution_eligible", "unknown")))
     if run.outcome is None:
@@ -192,9 +198,9 @@ with human:
         st.error("The saved run changed after loading. Use Load / refresh before writing a review.")
         st.stop()
 
-    synthetic = run.record.get("evidence_nature") == "synthetic_demo"
+    synthetic = run.synthetic_only
     if synthetic:
-        st.warning("TRAINING ONLY: Synthetic walkthrough cannot produce a real scientific assessment or approval.")
+        st.warning("TRAINING ONLY: Fabricated synthetic evidence cannot produce a real scientific assessment or approval.")
     st.caption("SHA-256 fingerprint identifies the saved replay files only; this does not revalidate the original scientific evidence.")
     st.code(identity_now["replay_fingerprint_sha256"])
     run_key = hashlib.sha256((str(run.directory) + identity_now["replay_fingerprint_sha256"]).encode()).hexdigest()[:16]

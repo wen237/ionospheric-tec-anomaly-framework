@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from src.agent.replay_view import MAX_JSON_BYTES, ReplayRun
+from src.agent.replay_view import MAX_JSON_BYTES, ReplayRun, validation_filenames, load_replay, ReplayError
 
 LEGACY_SCHEMA_VERSION = "scientific_agent_human_review_v1"
 SCHEMA_VERSION = "scientific_agent_human_review_v2"
@@ -91,7 +91,11 @@ def source_identity(run: ReplayRun) -> dict[str, Any]:
     if root.is_symlink() or not root.is_dir():
         raise ReviewError("Review run folder is not a regular directory")
     entries: dict[str, Any] = {}
-    for filename in REVIEW_SOURCE_FILES:
+    try:
+        validations = validation_filenames(root)
+    except (ReplayError, OSError) as exc:
+        raise ReviewError('Cannot enumerate bounded draft validation sources') from exc
+    for filename in dict.fromkeys((*REVIEW_SOURCE_FILES, *validations, 'pilot_record.json')):
         p = root / filename
         if p.is_symlink():
             raise ReviewError(f"Symlinked review source is not allowed: {filename}")
@@ -146,12 +150,17 @@ def prepare_review(
     actual_identity = source_identity(run)
     if actual_identity != loaded_identity:
         raise ReviewError("Saved run files changed since loading; reload the run before reviewing")
+    try:
+        if load_replay(run.directory) != run:
+            raise ReviewError('Replay state changed; reload before reviewing')
+    except ReplayError as exc:
+        raise ReviewError('Replay records inconsistent; reload before reviewing') from exc
 
     reviewer = _line(values.get("reviewer", ""), "Reviewer", MAX_SHORT, required=True)
     disposition = values.get("disposition")
     if disposition not in ALLOWED_DISPOSITIONS:
         raise ReviewError("Unknown human reviewer disposition")
-    synthetic = run.record.get("evidence_nature") == "synthetic_demo"
+    synthetic = run.synthetic_only
     if synthetic and disposition != "training_only":
         raise ReviewError("Synthetic training walkthrough can only produce training_only reviews")
     if not synthetic and disposition == "training_only":
@@ -179,7 +188,10 @@ def prepare_review(
 
     recorded = {
         "status": run.status,
-        "draft_validated": run.validation.get("validated") if run.validation else None,
+        "draft_validated": run.validation.get("validated") if run.validation and run.final_draft_id is not None else None,
+        "final_draft_id": run.final_draft_id,
+        "validation_state": run.validation_state,
+        "synthetic_kind": run.synthetic_kind,
         "scientific_approval": run.record.get("scientific_approval", run.assessment.get("scientific_approval")),
         "execution_eligible": run.record.get("execution_eligible", run.assessment.get("execution_eligible")),
         "uninterrupted_workflow_reported": run.declared_uninterrupted,
