@@ -300,7 +300,44 @@ Original GIM / historical TEC / catalog / weather data
 | `--reviewable-assessment` | 保存 Draft、進行有界修訂，交付 Human Review |
 | `--citation-protocol fact_registry_v1` | 使用可追溯 Fact IDs |
 | `--fake-script` | 模擬模型工具序列；不是 LLM |
-| `--model ... --live` | 真實外部 API；需獨立授權 |
+| `--model ... --live` | Real execution on the selected provider; legacy default is OpenAI; separate authorization required |
+
+
+### Local Ollama backend (LLM-01C integration)
+
+The shared CLI preserves OpenAI and FakeModel. Choose
+`--backend ollama --live --model qwen3:14b` explicitly for local Ollama,
+`--backend openai --live --model <approved-model>` for OpenAI, or
+`--backend fake --fake-script <script.json>` for scripted offline calls.
+Without `--backend`, existing `--live` selects OpenAI and `--fake-script`
+selects FakeModel. The older OpenAI API paragraph below describes that legacy
+cloud path; `--live` now means real execution using the selected provider.
+Selection fragments still require the existing evidence/output arguments.
+
+Ollama is loopback-only, requires Fact Registry V1 and an explicit installed
+model, and never starts a service, installs/downloads a model or falls back to
+OpenAI. Ollama-specific options include `--ollama-endpoint`,
+`--ollama-num-ctx`, `--ollama-num-predict`, `--ollama-timeout-seconds`,
+`--ollama-model-digest` and `--ollama-runtime-version`. Identity options
+are declarations, not independent verification. OpenAI model profiles cannot
+be combined with Ollama. Live use needs separate researcher authorization.
+
+Ordinary CLI defaults are 8192 context / 256 output / 180 seconds; these fail
+closed before transport for full Agent schemas. The dedicated approved synthetic
+pilot instead used 40960 context / 8192 output / 180 seconds, two retrievals,
+one revision and four requests, with thinking/streaming disabled and no retries.
+That fixed guarded workflow is not an unrestricted CLI or scientific evaluation.
+Do not substitute the 65536-context mocked test setting as a verified live limit.
+
+The one successful Qwen3 14B Q4_K_M pilot used fabricated evidence and Fact
+Registry numerical-binding feedback: Draft 00 remained rejected, Draft 01
+validated, and final status was `ready_for_human_review`. It granted neither
+scientific approval nor execution eligibility and does not establish repeated
+reliability. Saved runs can be inspected using the
+[Replay GUI](replay_gui.md) and exported as separate
+[Human Review annotations](human_review_gui.md); synthetic annotations remain
+training-only. See [current limits, measured resources and final offline
+verification](../README.md#local-ollama-integration-status-llm-01c).
 
 ### 6.2 CLI 參數範本（**不可直接執行**）
 
@@ -336,7 +373,7 @@ Pre-Spatial 的 `--mode` 改為 `pre_spatial`，並使用相對應的真實 Pre-
 | Scripted FakeModel + Saved Evidence | 否 | 視 Evidence 而定 | 確定性離線控制器／驗證測試 |
 | OpenAI Live + Saved Evidence | 是 | 必須有已核對的真實 Evidence | 有界 Tool Calling 與 Assessment |
 | Saved live Trace review | 不再呼叫模型 | 已保存的輸出檔 | 審閱／展示已發生的真實執行 |
-| Local LLM | **尚未實作為此 Repository 的 Backend** | 將取決於之後的整合 | 未來擴充 |
+| Local Ollama | Yes, with explicit `--backend ollama --live --model qwen3:14b` | Separately approved evidence and runtime preparation | Bounded local native Tool Calling; no fallback or scientific authority |
 
 軟體的 `max_requests` 或 `max_retries=0` 並不是費用限制。外部 API 運行前需確認 API Project 預算；不要在沒有使用者授權的情況下執行付費流程。
 
