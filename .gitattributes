@@ -1,0 +1,2 @@
+# Preserve exact bytes of the hash-pinned fabricated pilot fixture on Windows.
+examples/fixtures/synthetic_agent_pilot_v1.json -text
