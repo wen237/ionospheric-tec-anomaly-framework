@@ -36,6 +36,14 @@ Execution interfaces require separate researcher-controlled inputs and approval.
 
 ## Case studies and verification status
 
+- CASE-04B Afghanistan B1/B2: the paper-grounded Pre- and Post-Spatial Agent
+  assessments were technically validated and separately reviewed by the researcher.
+  B1 supports further spatial investigation only. For B2, the Agent requested
+  additional evidence; the researcher accepted the archived operational Framework D
+  spatial result under explicit qualitative criteria and limitations. The original
+  Agent recommendation remains unchanged. See the
+  [B1/B2 scientific closeout](docs/case04b_afghanistan_b1_b2_closeout.md) for the
+  comparison, evidence boundaries, reproducibility limits and planned B3/B4 review.
 - Afghanistan 2022: accepted E2E-03 temporal, historical and spatial evidence and
   human-governed Agent workflow; historical B+C uses original saved 1999–2021 TEC.
 - Tohoku 2011: real A+B+C+D and saved Kp/Dst/F10.7 evidence were prepared locally.
