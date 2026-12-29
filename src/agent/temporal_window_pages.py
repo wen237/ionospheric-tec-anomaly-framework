@@ -80,6 +80,10 @@ def complete_parents(results, evidence):
             for rid, data in entries:
                 i = data["page"]["index"]
                 expected = inspect_page(evidence, dict(start_utc=window["start_utc"], end_utc=window["end_utc"], page_index=i))
+                if getattr(evidence, "polarity_aligned", False):
+                    from .polarity_context import approved_context, present
+                    # Reconstruct host authority metadata independently of the page.
+                    expected = present(expected, "inspect_temporal_window_page", approved_context(evidence))
                 # Tool envelope metadata is host-added, never part of a receipt.
                 payload = {k: v for k, v in data.items() if k not in ("case_id", "evidence_nature")}
                 if canonical(payload) != canonical(expected) or i in pages:
