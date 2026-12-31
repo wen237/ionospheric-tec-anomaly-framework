@@ -124,7 +124,10 @@ def _partial_index(value, pointer="/data"):
 
 class FactRegistry:
     """One instance per evaluation, with no cross-run/global fact store."""
-    def __init__(self, *, scientific_roles=False):
+    def __init__(self, *, scientific_roles=False, maximum_results=MAX_RESULTS):
+        if type(maximum_results) is not int or maximum_results not in (8, 12):
+            raise ValueError('Explicit bounded Fact Registry capacity required')
+        self.maximum_results = maximum_results
         self.scientific_roles = scientific_roles
         self._facts, self._results, self._paths, self._seen = {}, {}, {}, set()
 
@@ -135,8 +138,9 @@ class FactRegistry:
         as <prefix>:<code>, e.g. R1:<content digest>:01. Values remain
         in the unchanged data, avoiding a second copy of scientific arrays.
         """
-        if (not re.fullmatch(r"R[1-8]", result_id) or result_id in self._seen
-                or len(self._results) >= MAX_RESULTS):
+        if (not re.fullmatch(r"R(?:[1-9]|1[0-2])", result_id)
+                or int(result_id[1:]) > self.maximum_results or result_id in self._seen
+                or len(self._results) >= self.maximum_results):
             raise FactReferenceError("invalid_or_reused_result_id")
         self._seen.add(result_id)
         if result.get("ok") is not True:

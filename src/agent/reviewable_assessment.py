@@ -79,17 +79,21 @@ def meaning(payload,registry,results):
     frozen['__bindings']=bindings
     return frozen
 
-def run_reviewable_agent(model,evidence,question,output_dir,*,max_revisions=5,resume_from=None,researcher_authorization=None,recover_no_draft=False,max_requests=None):
+def run_reviewable_agent(model,evidence,question,output_dir,*,max_revisions=5,resume_from=None,researcher_authorization=None,recover_no_draft=False,max_requests=None,capacity_policy=None):
     if type(max_revisions)is not int or not 0<=max_revisions<=5:raise ValueError('Revision ceiling is five; use a new explicitly authorized continuation')
-    request_limit=MAX_TURNS if max_requests is None else max_requests
-    if type(request_limit)is not int or not 1<=request_limit<=MAX_TURNS:raise ValueError('Invalid recovery request budget')
+    from .evaluation_capacity import resolve_capacity
+    tool_limit,turn_limit,result_limit=resolve_capacity(capacity_policy,evidence,default_tools=MAX_TOOL_CALLS,default_requests=MAX_TURNS)
+    request_limit=turn_limit if max_requests is None else max_requests
+    if type(request_limit)is not int or not 1<=request_limit<=turn_limit:raise ValueError('Invalid recovery request budget')
+    if capacity_policy is not None and (max_revisions!=1 or resume_from is not None or recover_no_draft):
+        raise ValueError('Full-scope invocation requires one revision and no implicit continuation')
     target=validate_output_dir(output_dir,evidence);target.mkdir(parents=True,exist_ok=False)
     def write(name,value,raw=False):
         with (target/name).open('x',encoding='utf-8') as f:f.write(value if raw else compact(value)+'\n')
-    registry=FactRegistry(scientific_roles=bool(getattr(evidence,'polarity_aligned',False)))
+    registry=FactRegistry(scientific_roles=bool(getattr(evidence,'polarity_aligned',False)),maximum_results=result_limit)
     evidence.language_triage_enabled=True
     results={};records=[];trace=[];progress=Progress();lock=None;final=None;reason='model_budget';review_notes=[]
-    state=None;restored_views={}
+    state=None;restored_views={};tool_failure=None
     if resume_from is not None:
         if not researcher_authorization:raise ValueError('Explicit researcher authorization required for continuation')
         prior=Path(resume_from)/'draft_state.json';state=strict_json(prior.read_bytes())
@@ -122,7 +126,7 @@ finalizes an unchanged valid assessment once for human review. No execution auth
     catalogs={} if state is None else state['catalogs'];last_payload=None;last_issues=[];ids=set()
     # Reserve at least one model request for drafting, even if the global cap is
     # configured below the default retrieval ceiling. Retrieval attempts count.
-    retrieval_budget=0 if recover_no_draft else min(MAX_TOOL_CALLS,max(0,request_limit-1))
+    retrieval_budget=0 if recover_no_draft else min(tool_limit,max(0,request_limit-1))
     evidence_tools=evidence.tool_definitions()
     evidence_names={t['name'] for t in evidence_tools}
     phase=None;phase_transitions=[]
@@ -165,8 +169,24 @@ finalizes an unchanged valid assessment once for human review. No execution auth
             if drafting:
                 reason='tool_unavailable_in_phase';last_issues=[dict(code=reason,category='workflow_control',assessment_location='/tool',phase=phase,
                     retrieval_budget_exhausted=len(results)>=retrieval_budget)];trace[-1]['control_issue']=last_issues[0];break
-            result=evidence.call(call['name'],call['arguments']);rid='R'+str(len(results)+1);results[rid]=result
-            view=registry.register_result(rid,result,tool_name=call['name'])
+            operation='evidence_call'
+            try:
+                result=evidence.call(call['name'],call['arguments'])
+                operation='fact_registry_registration'
+                rid='R'+str(len(results)+1)
+                view=registry.register_result(rid,result,tool_name=call['name'])
+            except PermissionError:
+                raise # Authorization failures must not become ordinary tool outcomes.
+            except Exception as exc:
+                from .scientific_review_agent import _adapter_failure_diagnostic
+                reason='tool_execution_error' if operation=='evidence_call' else 'fact_registry_error'
+                tool_failure=dict(_adapter_failure_diagnostic(exc,operation),code=reason,
+                    turn=turn+1,retrieval_attempt=len(results)+1)
+                trace[-1]['tool_failure']=tool_failure
+                last_issues=[dict(code=reason,category='runtime_failure',assessment_location='/tool')]
+                write('tool_error.json',tool_failure)
+                break
+            results[rid]=result
             catalogs[rid]=dict(tool=call['name'],catalog=view.get('fact_registry'))
             trace[-1]['result']=result
             history.append(dict(type='function_call_output',call_id=call['call_id'],output=compact(view)));continue
@@ -221,6 +241,8 @@ finalizes an unchanged valid assessment once for human review. No execution auth
         best_valid_draft=next((r['draft'] for r in records if r['validated']),None),
         continuation_authorization=researcher_authorization,prior_state=None if resume_from is None else dict(
             path=str(Path(resume_from)/'draft_state.json'),sha256=hashlib.sha256((Path(resume_from)/'draft_state.json').read_bytes()).hexdigest()))
+    if tool_failure is not None:
+        outcome.update(failure_diagnostic=tool_failure,evidence_retrieval_attempts=len(results)+1)
     write('agent_trace.json',trace);write('scientific_assessment.json',outcome)
     write('scientific_assessment.md',render_human_review(outcome,last_payload),raw=True)
     write('draft_state.json',dict(sources=evidence.sources,results=results,catalogs=catalogs,meaning_lock=lock,
