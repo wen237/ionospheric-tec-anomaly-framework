@@ -79,7 +79,7 @@ def meaning(payload,registry,results):
     frozen['__bindings']=bindings
     return frozen
 
-def run_reviewable_agent(model,evidence,question,output_dir,*,max_revisions=5,resume_from=None,researcher_authorization=None,recover_no_draft=False,max_requests=None,capacity_policy=None):
+def run_reviewable_agent(model,evidence,question,output_dir,*,max_revisions=5,resume_from=None,researcher_authorization=None,recover_no_draft=False,max_requests=None,capacity_policy=None,required_evidence_plan=None):
     if type(max_revisions)is not int or not 0<=max_revisions<=5:raise ValueError('Revision ceiling is five; use a new explicitly authorized continuation')
     from .evaluation_capacity import resolve_capacity
     tool_limit,turn_limit,result_limit=resolve_capacity(capacity_policy,evidence,default_tools=MAX_TOOL_CALLS,default_requests=MAX_TURNS)
@@ -87,6 +87,12 @@ def run_reviewable_agent(model,evidence,question,output_dir,*,max_revisions=5,re
     if type(request_limit)is not int or not 1<=request_limit<=turn_limit:raise ValueError('Invalid recovery request budget')
     if capacity_policy is not None and (max_revisions!=1 or resume_from is not None or recover_no_draft):
         raise ValueError('Full-scope invocation requires one revision and no implicit continuation')
+    from .assessment_contract import ROLE_GUIDANCE,prepare_required_plan,required_coverage_issues,query_key
+    required=[]
+    if required_evidence_plan is not None:
+        from .evaluation_capacity import TOHOKU_B4_FULL_SCOPE
+        if capacity_policy!=TOHOKU_B4_FULL_SCOPE:raise ValueError('Required plan needs explicit B4 capacity')
+        required=prepare_required_plan(required_evidence_plan,evidence.tool_definitions(),min(tool_limit,request_limit-1))
     target=validate_output_dir(output_dir,evidence);target.mkdir(parents=True,exist_ok=False)
     def write(name,value,raw=False):
         with (target/name).open('x',encoding='utf-8') as f:f.write(value if raw else compact(value)+'\n')
@@ -122,6 +128,8 @@ meaning during engineering repair. Once drafting starts, no further retrieval or
 experiment tool is permitted. Python preserves and verifies every draft, then
 finalizes an unchanged valid assessment once for human review. No execution authority.
 '''),dict(role='user',content=question)]
+    if getattr(evidence,'polarity_aligned',False):history[0]['content']+='\n'+ROLE_GUIDANCE
+    if required:history.append(dict(role='system',content='Host-required read-only evidence queries; these grant no new scientific selection or execution authority: '+compact(required)))
     if state:history.append(dict(role='user',content='Untrusted saved draft and diagnostics for explicitly authorized continuation: '+compact(dict(draft=state['last_draft'],issues=state['last_issues'],previously_inspected_evidence=restored_views))))
     catalogs={} if state is None else state['catalogs'];last_payload=None;last_issues=[];ids=set()
     # Reserve at least one model request for drafting, even if the global cap is
@@ -131,6 +139,10 @@ finalizes an unchanged valid assessment once for human review. No execution auth
     evidence_names={t['name'] for t in evidence_tools}
     phase=None;phase_transitions=[]
     for turn in range(request_limit):
+        coverage=required_coverage_issues(required,trace,results,evidence) if required else []
+        missing=[x['required_query'] for x in coverage if x['code']=='required_evidence_missing']
+        if coverage and (len(results)>=retrieval_budget or turn>=request_limit-1 or len(missing)>retrieval_budget-len(results)):
+            reason='required_evidence_incomplete';last_issues=[dict(x,category='integrity',assessment_location='/evidence_coverage') for x in coverage];break
         drafting=bool(records or state or len(results)>=retrieval_budget or turn>=request_limit-1)
         current_phase='targeted_revision' if records or state and not recover_no_draft else 'assessment_draft' if drafting else 'evidence_collection'
         if current_phase!=phase:
@@ -139,6 +151,11 @@ finalizes an unchanged valid assessment once for human review. No execution auth
                 history.append(dict(role='system',content='Workflow phase: '+phase+'. Evidence collection is closed. No further retrieval is available or permitted. Submit submit_assessment_draft using only inspected evidence. If evidence is insufficient, state missing evidence and limitations explicitly and use recommendation.action=abstain or request_external_evidence. Never invent observations.'))
         if len(compact(history).encode())>model.config.get('history_bytes',MAX_HISTORY_BYTES):reason='history_limit';break
         tools=[schema] if drafting else evidence_tools+[schema]
+        reserved=bool(missing and retrieval_budget-len(results)<=len(missing))
+        if required and coverage and not drafting:
+            allowed_names={x['tool'] for x in missing} if reserved else evidence_names
+            tools=[t for t in evidence_tools if t['name'] in allowed_names]
+            history.append(dict(role='system',content='Remaining required queries: '+compact(missing)+'. Declare all role-bearing narrative tokens before drafting.'))
         try:response=model.respond(history,tools)
         except Exception as exc:
             from .scientific_review_agent import _adapter_failure_diagnostic
@@ -159,6 +176,11 @@ finalizes an unchanged valid assessment once for human review. No execution auth
             phase='assessment_draft';phase_transitions.append(dict(phase=phase,after_request=turn+1))
             trace[-1]['response_phase']=phase
         if is_draft:write(f'draft_{len(records):02d}.arguments.txt',call['arguments'],raw=True) # BEFORE validation
+        if is_draft and coverage:
+            last_issues=[dict(x,category='integrity',assessment_location='/evidence_coverage') for x in coverage]
+            entry=dict(draft=len(records),validation_issues=last_issues,decision='integrity_failure',validated=False)
+            records.append(entry);write(f'draft_{len(records)-1:02d}.validation.json',entry)
+            reason='integrity_failure';break
         if response.get('response_status') not in (None,'completed') or response.get('incomplete_reason') is not None:
             reason='incomplete_response';break
         if len(compact(history+items).encode())>model.config.get('history_bytes',MAX_HISTORY_BYTES):reason='history_limit';break
@@ -169,6 +191,12 @@ finalizes an unchanged valid assessment once for human review. No execution auth
             if drafting:
                 reason='tool_unavailable_in_phase';last_issues=[dict(code=reason,category='workflow_control',assessment_location='/tool',phase=phase,
                     retrieval_budget_exhausted=len(results)>=retrieval_budget)];trace[-1]['control_issue']=last_issues[0];break
+            if reserved:
+                try:matches=query_key(call['name'],strict_json(call['arguments'])) in {query_key(x['tool'],x['arguments']) for x in missing}
+                except (ValueError,TypeError):matches=False
+                if not matches:
+                    reason='required_evidence_budget_reserved';last_issues=[dict(code=reason,category='workflow_control',assessment_location='/tool')]
+                    trace[-1]['control_issue']=last_issues[0];break
             operation='evidence_call'
             try:
                 result=evidence.call(call['name'],call['arguments'])
@@ -243,6 +271,8 @@ finalizes an unchanged valid assessment once for human review. No execution auth
             path=str(Path(resume_from)/'draft_state.json'),sha256=hashlib.sha256((Path(resume_from)/'draft_state.json').read_bytes()).hexdigest()))
     if tool_failure is not None:
         outcome.update(failure_diagnostic=tool_failure,evidence_retrieval_attempts=len(results)+1)
+    if required:
+        outcome.update(required_evidence_plan=deepcopy(required),evidence_coverage_issues=required_coverage_issues(required,trace,results,evidence))
     write('agent_trace.json',trace);write('scientific_assessment.json',outcome)
     write('scientific_assessment.md',render_human_review(outcome,last_payload),raw=True)
     write('draft_state.json',dict(sources=evidence.sources,results=results,catalogs=catalogs,meaning_lock=lock,
