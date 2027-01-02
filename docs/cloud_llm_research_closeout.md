@@ -6,7 +6,7 @@
 
 This project studies a bounded, human-governed LLM agent using read-only scientific tools across Framework A (temporal quartile anomalies), B (historical one-proportion Z-test), C (historical K-Means anchors), and D (spatial diagnostics). The host owns source selection, required evidence, schemas, deterministic checks, and authorization; the model proposes interpretations; a human researcher decides scientific sufficiency and approval.
 
-**Claim supported:** A real OpenAI-backed Tohoku Post-Spatial end-to-end technical assessment was completed under its contemporary contract, and later development improved evidence coverage, provenance, scientific-role validation, semantic checks, and controlled-failure handling. **Claim not supported:** All later strict-contract Live runs succeeded, a seismic precursor was established, causality was demonstrated, or predictive validity was proven.
+**Claim supported:** Technically validated real OpenAI-backed assessments were completed for Afghanistan B1 Pre-Spatial, Afghanistan B2 Post-Spatial, Tohoku B3 Pre-Spatial, and an earlier Tohoku Post-Spatial uninterrupted run. Subsequent development improved evidence coverage, provenance, scientific-role validation, semantic checks, and controlled-failure handling. **Claim not supported:** All later strict-contract Live runs succeeded, a seismic precursor was established, causality was demonstrated, or predictive validity was proven.
 
 ## Chronology and outcome ledger
 
@@ -33,7 +33,8 @@ V4 sealed executable identity SHA-256: `75a4834ba0e56ab262a3327f69e1fbd1a6a9232a
 
 ## Evidence and validation status
 
-- Afghanistan B1/B2 and Tohoku B3 also achieved independent technically validated cloud Live assessments within their respective Pre/Post evidence contracts. Their outputs and human-review scopes are **not** interchangeable, and technical acceptance is not scientific approval.\n- The **original** December 8 uninterrupted run reached `ready_for_human_review` and is the strongest evidence of complete cloud-backed technical E2E capability.
+- Afghanistan B1/B2 and Tohoku B3 also achieved independent technically validated cloud Live assessments within their respective Pre/Post evidence contracts. Their outputs and human-review scopes are **not** interchangeable, and technical acceptance is not scientific approval.
+- The **original** December 8 uninterrupted run reached `ready_for_human_review` and is the strongest evidence of complete cloud-backed technical E2E capability.
 - The **later strict-contract** B4 V3 draft passed corrected validator checks on *unchanged* authentic text **offline**; the historical V3 status cannot be retroactively changed.
 - V4 offline preparation reported **311 passed** (58 integration, 33 focused, 196 compatibility, 24 operator), not a full-repository-suite claim; historical/source preservation reported **41,308 pins passed**. V4 Live proved all twelve required retrievals and preserved a valid receipt chain, but no draft.
 - V4 recorded known provider token usage of 304,646 input and 377 output tokens, with a **local known-usage estimate** of USD 30.52115. Attempt 13 exposure and final provider invoice are unresolved. Estimates are not invoices or proof of provider-enforced ceilings. The rate-limit error and contemporaneous account credit status suggest a billing-related possibility, but the original provider error subtype is not proven.
