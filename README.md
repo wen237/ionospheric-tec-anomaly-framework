@@ -50,10 +50,18 @@ Execution interfaces require separate researcher-controlled inputs and approval.
   Confirmed k=1.5, 15-day reference, native two-hour A/D; corrected C uses n_init=10.
   The researcher selected only Cluster 1 positive March 1–10 (120 native observations).
   The negative historical anchor has no approved negative experiment.
-- Real LLM runs retrieved scientific evidence. The final full evaluation timed out
-  at the first Draft request after eight successful retrievals. A **separate new
-  request using saved evidence** subsequently produced a technically valid Draft
-  for human review. This was not one uninterrupted end-to-end live success.
+- Tohoku Post-Spatial achieved a **separate uninterrupted OpenAI-backed technical
+  E2E success on 2026-12-08**: nine model requests, eight evidence retrievals,
+  one validated assessment draft, and `ready_for_human_review`. An earlier saved-
+  evidence recovery is distinct from that success. Under the later stricter
+  twelve-query contract, B4 V2 and V3 stopped at validation, while V4 retrieved
+  all twelve required views but stopped on a provider `RateLimitError` before
+  drafting. The unchanged original V3 model draft subsequently passed the
+  corrected semantic validator **offline**, not as a successful V3 Live run.
+  See [Cloud LLM research closeout](docs/cloud_llm_research_closeout.md).
+- Cloud paid-Live research is closed for this phase; the next focus is local
+  Ollama/Qwen and NVIDIA Nemotron evaluation using the same scientific contracts.
+  See [Local LLM transition](docs/local_llm_transition.md).
 - Offline fake-SDK/unit/regression verification, historical real Framework execution,
   live model retrieval, saved-evidence recovery and human scientific approval are
   distinct. Human approval is not inferred from a model or validator outcome.
