@@ -175,11 +175,13 @@ def _submission_tool(mode, *, reasoning_enabled=False, citation_protocol="legacy
             proposal["supporting_evidence"]["items"] = fact_ref
             proposal["proposed_windows"]["items"] = fact_ref
         if semantic_claims:
+            from .assessment_contract import ROLE_GUIDANCE
             schema['properties']['observational_claims']=dict(type='array',maxItems=24,items=object_schema(dict(
                 fact_id=dict(type='string',minLength=1,maxLength=80),
                 framework=dict(type='string',enum=['A','BC','D']),polarity=dict(type='string',enum=['positive','negative','not_applicable']),
                 quantity=dict(type='string',minLength=1,maxLength=80),scope=dict(type='string',minLength=1,maxLength=80),
                 cluster_id=dict(type=['integer','null']),experiment=dict(type=['string','null'],maxLength=16))))
+            schema['properties']['observational_claims']['description']=ROLE_GUIDANCE
             schema['required'].append('observational_claims')
     elif citation_protocol != "legacy_json_pointer":
         raise ValueError("Unknown citation protocol")
