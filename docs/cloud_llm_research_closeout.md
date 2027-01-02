@@ -12,6 +12,9 @@ This project studies a bounded, human-governed LLM agent using read-only scienti
 
 | Run / phase | Observed result | Interpretation and boundary |
 | --- | --- | --- |
+| Afghanistan B1 — Pre-Spatial | 13 model requests, 12 retrievals, one validated draft and one final; `ready_for_human_review / validated`. | **Technical Live success.** Agent recommended investigating a negative temporal/historical candidate; it did not execute or approve spatial Framework D. Separate researcher review limits acceptance to further investigation. |
+| Afghanistan B2 — Post-Spatial | 13 model requests, 12 retrievals, one validated draft and one final; `ready_for_human_review / validated`. | **Technical Live success.** Agent conservatively recommended `request_external_evidence`; researcher separately accepted the archived Framework D spatial result under explicit operational criteria and caveats, without rewriting the Agent recommendation or asserting earthquake causality. |
+| Tohoku B3 — Pre-Spatial | 9 model requests, 8 retrievals, one validated draft/final; `ready_for_human_review / validated`. Receipt/identity verified. | **Technical Live success.** Positive Cluster 1 temporal/historical candidate prioritized for spatial follow-up; no B3 spatial/EPZ execution and no automatic scientific authorization. Human Review preparation was documented separately; the reviewed dossier did not apply scientific approval. |
 | 2026-12-08 Tohoku Post-Spatial `final_uninterrupted_live_20261208/live_uninterrupted_01` | 9 model requests, 8 evidence retrievals, one technically validated draft; `ready_for_human_review`. | **Historical technical E2E success** under the then-current contract, not scientific endorsement. Do not confuse with a prior separate saved-evidence recovery or with the later 12-query strict contract. |
 | Tohoku B4 V2 | Required retrievals completed; 10 observational-role validation issues; `CONTROLLED_STOP`, zero finalized assessments. | Identified role/quantity/meaning contract gaps; original failure preserved. |
 | Tohoku B4 V3 | 12 required evidence retrievals completed, 120 native observations as 84+36; authentic model draft produced. A strict `epz_as_global_total` finding stopped Live; zero finalized assessments. | Independent later diagnosis established a false positive involving a nearby *separate* global metric. The authentic unchanged draft passed corrected strict validation **offline**. Original Live remains failed. |
@@ -30,7 +33,7 @@ V4 sealed executable identity SHA-256: `75a4834ba0e56ab262a3327f69e1fbd1a6a9232a
 
 ## Evidence and validation status
 
-- The **original** December 8 uninterrupted run reached `ready_for_human_review` and is the strongest evidence of complete cloud-backed technical E2E capability.
+- Afghanistan B1/B2 and Tohoku B3 also achieved independent technically validated cloud Live assessments within their respective Pre/Post evidence contracts. Their outputs and human-review scopes are **not** interchangeable, and technical acceptance is not scientific approval.\n- The **original** December 8 uninterrupted run reached `ready_for_human_review` and is the strongest evidence of complete cloud-backed technical E2E capability.
 - The **later strict-contract** B4 V3 draft passed corrected validator checks on *unchanged* authentic text **offline**; the historical V3 status cannot be retroactively changed.
 - V4 offline preparation reported **311 passed** (58 integration, 33 focused, 196 compatibility, 24 operator), not a full-repository-suite claim; historical/source preservation reported **41,308 pins passed**. V4 Live proved all twelve required retrievals and preserved a valid receipt chain, but no draft.
 - V4 recorded known provider token usage of 304,646 input and 377 output tokens, with a **local known-usage estimate** of USD 30.52115. Attempt 13 exposure and final provider invoice are unresolved. Estimates are not invoices or proof of provider-enforced ceilings. The rate-limit error and contemporaneous account credit status suggest a billing-related possibility, but the original provider error subtype is not proven.
@@ -49,7 +52,7 @@ Public documentation should contain architecture, testable source, synthetic fix
 ### Related public sources
 
 - [README](../README.md)
-- [Afghanistan B1/B2 scientific closeout](case04b_afghanistan_b1_b2_closeout.md)
+- [Afghanistan B1/B2 scientific closeout](case04b_afghanistan_b1_b2_closeout.md)\n- Tohoku B3 independent Human Review dossier: local archived record, not publicly committed
 - [Scientific Agent handoff (historical)](agent_handoff.md)
 - [Semantic-validator correction PR #16](https://github.com/wen237/ionospheric-tec-anomaly-framework/pull/16)
 
