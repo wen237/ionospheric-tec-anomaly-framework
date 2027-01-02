@@ -63,6 +63,34 @@ def validate_claims(claims, registry, results):
                                    reason='unknown_role' if actual is None else 'role_mismatch',expected=None if actual is None else actual[key],actual=claim[key]))
     return issues
 
+def _epz_labeled_global(text, binding, bindings):
+    """Local scope labels, not a keyword anywhere in a neighboring statistic.
+
+    Prefix starts after the preceding bound value/clause boundary; its nearest
+    explicit scope label owns this value. Suffix ends at another bound value,
+    sentence/contrast/comparison, or comma introducing a distinct metric subject.
+    A continuation such as ', representing the global mean' is NOT a boundary.
+    """
+    start,end=binding['start'],binding['end']
+    previous=max((b['end'] for b in bindings if b['end']<=start),default=0)
+    following=min((b['start'] for b in bindings if b['start']>=end),default=len(text))
+    boundary=r';|[.!?](?!\d)|\b(?:but|however|whereas|while)\b'
+    prefix=re.split(boundary,text[previous:start],flags=re.I)[-1][-240:]
+    scopes=list(re.finditer(r'\b(?:epz|local|regional|global|whole map|entire map)\b',prefix,re.I))
+    metrics=list(re.finditer(r'\b(epz|local|regional|global|whole map|entire map)'
+        r'(?:\s+(?:positive|negative|unweighted|legacy|map))*\s+'
+        r'(?:mean|maximum|minimum|peak|total|statistic|metric|coverage|value)\b',prefix,re.I))
+    # "global mean computed from EPZ" still labels the value as a global mean.
+    label=metrics[-1][1] if metrics else scopes[-1][0] if scopes else ''
+    global_label=bool(re.fullmatch(r'global|whole map|entire map',label,re.I))
+    separate_metric=(r',\s*(?:and\s+)?(?:(?:its|the|a|an)\s+)?'
+        r'(?:(?:global|epz|regional|local)\s+)?(?:positive\s+|negative\s+)?'
+        r'(?:mean|maximum|minimum|peak|total|statistic)\b')
+    comparison=r'\b(?:compared\s+(?:with|to)|relative\s+to|versus|vs|whereas|while)\b'
+    suffix=re.split(boundary+'|'+separate_metric+'|'+comparison,text[end:following][:90],maxsplit=1,flags=re.I)[0]
+    return global_label or bool(re.search(r'\b(?:global|whole map|entire map)\b',suffix,re.I))
+
+
 def narrative_issues(text, bindings, results, location):
     """Check unambiguous local labels, including legacy saved Fact-ID prose.
 
@@ -90,7 +118,7 @@ def narrative_issues(text, bindings, results, location):
         if re.match(r'\s*(?:%|percent\b)',after) and role['quantity'] not in ('occurrence_percent',):fail('count_as_percent',b)
         if re.match(r'\s+(?:unique\s+)?grid positions\b',after,re.I) and role['quantity']=='grid_observation_occurrences':fail('occurrences_as_grid_positions',b)
         if re.match(r'\s+(?:elapsed\s+)?hours\b',after,re.I) and role['quantity']=='observation_count':fail('observations_as_hours',b)
-        if role['scope']=='epz' and re.search(r'global|whole map|entire map',clause+after[:90],re.I):fail('epz_as_global_total',b)
+        if role['scope']=='epz' and _epz_labeled_global(text,b,bindings):fail('epz_as_global_total',b)
     # An opposite map is not a second executed window. Do not reject negations.
     for claim in re.finditer(r'\b(?:therefore|thus|demonstrates?|means?)\b[^.!?;]{0,100}\b(?:another|second|separate)\s+(?:executed\s+)?(?:spatial\s+)?experiment\b',text,re.I):
         prefix=re.split(r'[.!?;]',text[:claim.start()])[-1]
